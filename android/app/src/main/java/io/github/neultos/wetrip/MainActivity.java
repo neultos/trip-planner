@@ -143,7 +143,7 @@ public final class MainActivity extends Activity {
         });
     }
 
-    // 홈에서는 웹의 '한 번 더 누르면 나가요'를 따르고, 두 번째에 앱을 닫음
+    // 홈에서는 앱이 직접 '한 번 더 누르면 나가요'를 띄우고, 두 번째에 앱을 닫음
     private static final String BACK_JS = "(function(){var b=document.body,s=document.getElementById('searchView');"
         + "if(!b||!b.classList.contains('at-home')||location.hash.slice(1)||document.querySelector('dialog[open]')||(s&&s.classList.contains('on')))return 'other';"
         + "return history.state&&history.state.homeGuard?'guard':(history.state?'other':'ready')})()";
@@ -152,8 +152,7 @@ public final class MainActivity extends Activity {
         if (errorView != null) { finish(); return; }
         web.evaluateJavascript(BACK_JS, v -> {
             String st = v == null ? "" : v.replace("\"", "");
-            if (st.equals("guard")) { exitAt = SystemClock.elapsedRealtime(); web.goBack(); } // 웹이 안내를 띄움
-            else if (st.equals("other") && web.canGoBack()) web.goBack();
+            if (st.equals("other") && web.canGoBack()) web.goBack(); // 홈(guard·ready)에서는 웹으로 넘기지 않아 웹 안내가 겹치지 않음
             else {
                 long now = SystemClock.elapsedRealtime();
                 if (exitAt >= 0 && now - exitAt < 2500) { finish(); return; }
