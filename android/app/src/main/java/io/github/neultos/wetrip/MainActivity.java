@@ -24,6 +24,7 @@ public final class MainActivity extends Activity {
     private View errorView;
     private ValueCallback<Uri[]> fileCallback;
     private long exitAt = -1;
+    private String exitUrl;
     private android.window.OnBackInvokedCallback backCallback;
 
     @Override protected void onCreate(Bundle state) {
@@ -51,8 +52,14 @@ public final class MainActivity extends Activity {
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 return r.isForMainFrame() && route(r.getUrl().toString());
             }
-            @Override public void onPageFinished(WebView v, String url) { syncTrips(); watchSplash(0); }
-            @Override public void doUpdateVisitedHistory(WebView v, String url, boolean reload) { exitAt = -1; }
+            @Override public void onPageFinished(WebView v, String url) {
+                // 위트립 첫 화면을 새로 열었으면 그 앞(카카오 로그인 중간 화면 등)으로는 뒤로 못 가게. 안 지우면 뒤로가기가 로그인으로 돌아갔다 다시 넘어오기를 반복
+                if (url != null && url.startsWith(HOME) && leftHome(v)) v.clearHistory();
+                syncTrips(); watchSplash(0);
+            }
+            @Override public void doUpdateVisitedHistory(WebView v, String url, boolean reload) {
+                if (url != null && !url.equals(exitUrl)) exitAt = -1; // 다른 화면으로 옮겼을 때만 '한 번 더'를 처음부터
+            }
             @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
                 if (r.isForMainFrame()) showError();
             }
@@ -85,6 +92,13 @@ public final class MainActivity extends Activity {
         super.onNewIntent(i);
         setIntent(i);
         if (i.hasExtra("trip")) web.loadUrl(targetOf(i));
+    }
+
+    /** 뒤로 가기 기록에 위트립 바깥 화면(로그인 등)이 섞여 있는지 */
+    private static boolean leftHome(WebView v) {
+        WebBackForwardList l = v.copyBackForwardList();
+        for (int i = 0; i < l.getSize(); i++) if (!l.getItemAtIndex(i).getUrl().startsWith(HOME)) return true;
+        return false;
     }
 
     /** 위트립·로그인 서버·카카오 로그인 화면은 앱 안에서, 나머지 링크는 바깥 브라우저로 */
@@ -150,15 +164,21 @@ public final class MainActivity extends Activity {
 
     private void back() {
         if (errorView != null) { finish(); return; }
+        if (exitAt >= 0 && SystemClock.elapsedRealtime() - exitAt < 2500) { finish(); return; } // 두 번째는 웹 대답을 기다리지 않고 바로 닫음
+        boolean[] done = {false};
+        Runnable askExit = () -> {
+            if (done[0]) return;
+            done[0] = true;
+            exitAt = SystemClock.elapsedRealtime();
+            exitUrl = web.getUrl();
+            Toast.makeText(this, "한 번 더 누르면 나가요", Toast.LENGTH_SHORT).show();
+        };
+        web.postDelayed(askExit, 400); // 페이지를 읽는 중이라 웹이 대답을 못 하면 홈처럼 처리
         web.evaluateJavascript(BACK_JS, v -> {
+            if (done[0]) return;
             String st = v == null ? "" : v.replace("\"", "");
-            if (st.equals("other") && web.canGoBack()) web.goBack(); // 홈(guard·ready)에서는 웹으로 넘기지 않아 웹 안내가 겹치지 않음
-            else {
-                long now = SystemClock.elapsedRealtime();
-                if (exitAt >= 0 && now - exitAt < 2500) { finish(); return; }
-                exitAt = now;
-                Toast.makeText(this, "한 번 더 누르면 나가요", Toast.LENGTH_SHORT).show();
-            }
+            if (st.equals("other") && web.canGoBack()) { done[0] = true; web.goBack(); } // 홈(guard·ready)에서는 웹으로 넘기지 않아 웹 안내가 겹치지 않음
+            else askExit.run();
         });
     }
 
