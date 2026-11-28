@@ -885,6 +885,13 @@
   .city-dlg .cd-sp i { width:56px; height:44px; border-radius:8px; background:var(--wt-soft) center/cover; flex:none; }
   .city-dlg .cd-sp small { display:block; color:var(--wt-sub); font-size:12px; }
   .city-dlg .cd-x { position:absolute; right:12px; top:12px; width:44px; height:44px; border-radius:50%; background:rgba(255,255,255,.92); font-size:18px; z-index:2; }
+  .prow { display:flex; gap:12px; overflow-x:auto; scroll-snap-type:x mandatory; scrollbar-width:none; }
+  .prow .dcard { flex:0 0 72%; scroll-snap-align:start; }
+  @media (min-width:768px) { .prow .dcard { flex-basis:40%; } }
+  .dcard .tg { display:block; margin-top:4px; font-size:12px; line-height:18px; color:var(--wt-brand); font-weight:600; }
+  .city-dlg .cd-day { margin:16px 0 4px; font-size:15px; }
+  .city-dlg .cd-sp li em { flex:none; width:44px; font-style:normal; font-weight:600; color:var(--wt-sub); font-size:13px; }
+  .city-dlg .cd-pk { display:block; width:100%; margin-top:14px; padding:12px 14px; border-radius:12px; background:var(--wt-soft); text-align:left; font-size:14px; }
   .city-dlg .cd-list { margin-top:12px; }
   .city-dlg .cd-list button { display:flex; align-items:center; gap:12px; width:100%; padding:10px 0; border-bottom:1px solid var(--wt-line); text-align:left; }
   .city-dlg .cd-list img { width:80px; height:52px; border-radius:10px; object-fit:cover; flex:none; }
@@ -2310,7 +2317,7 @@ const map = L.map('map', { zoomControl: true, attributionControl: true }).setVie
 L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { attribution: '© OpenStreetMap', maxZoom: 19 }).addTo(map);
 map.zoomControl.setPosition('bottomright');const layer = L.layerGroup().addTo(map);
 
-let gmap = null, gshapes = [];
+let gmap = null, gshapes = [], gold = null; // gold: 다시 그리는 동안 그대로 쓸 수 있는 예전 핀 (sig → 마커)
 const useGoogle = () => !!gmap;
 const P = p => [p.lat, p.lng];
 const G = ([a, b]) => ({ lat: a, lng: b });
@@ -2341,10 +2348,14 @@ function mLine(pts, o) {
 function mPin(p, n, c, label, onClick) {
   const z = typeof n === 'number' ? 1000 - n : 1; // 겹치면 앞 번호가 위로
   if (useGoogle()) {
-    const m = new google.maps.Marker({ map: gmap, position: G(P(p)), title: p.name, zIndex: z, optimized: false, // 크기 바꿀 때 깜빡임 방지
+    // 같은 핀이면 지우고 새로 만들지 않고 그대로 씀. 구글 핀은 새로 그려지기까지 한두 박자 비어서 깜빡임
+    const sig = `${key(p)}|${n}|${c}|${p.name}|${P(p)}`;
+    let m = gold?.get(sig);
+    if (m) { gold.delete(sig); google.maps.event.clearListeners(m, 'click'); m.setIcon({ ...m.getIcon(), scale: 14 }); m.setZIndex(z); }
+    else m = new google.maps.Marker({ map: gmap, position: G(P(p)), title: p.name, zIndex: z, optimized: false, // 크기 바꿀 때 깜빡임 방지
       label: { text: String(n), color: '#fff', fontWeight: '700', fontSize: '13px' },
       icon: { path: google.maps.SymbolPath.CIRCLE, scale: 14, fillColor: c, fillOpacity: 1, strokeColor: '#fff', strokeWeight: 2 } });
-    m.baseZ = z; m.addListener('click', onClick); gshapes.push(m); pins.set(key(p), m);
+    m.sig = sig; m.baseZ = z; m.addListener('click', onClick); gshapes.push(m); pins.set(key(p), m);
     if (label) gshapes.push(new google.maps.Marker({ map: gmap, position: G(P(p)), clickable: false, zIndex: 9,
       icon: { path: 'M 0,0', scale: 1, labelOrigin: new google.maps.Point(0, -30) },
       label: { text: label, fontSize: '12px', fontWeight: '700', color: '#1a1c20' } }));
@@ -2418,7 +2429,8 @@ let needFit = true;
 function drawMap(fitIt = true) {
   const g = useGoogle();
   if ($('map').hidden !== g) { $('map').hidden = g; $('gmap').hidden = !g; if (!g) map.invalidateSize(); removeChar(); }
-  layer.clearLayers(); gshapes.forEach(s => s.setMap(null)); gshapes = []; pins.clear();
+  const old = gshapes; gshapes = []; gold = new Map(old.filter(s => s.sig).map(s => [s.sig, s]));
+  layer.clearLayers(); pins.clear();
   const fk = followK; followK = null;
   const list = routeItems(cur), c = color(cur);
   for (let i = 1; i < list.length; i++) {
@@ -2431,6 +2443,7 @@ function drawMap(fitIt = true) {
   if (fk && !touring) markPin(fk);
   if (!touring) dayItems(cur).filter(p => p.cand && hasPos(p)).forEach(p => mPin(p, '?', '#9aa1ab', '', () => pinTap(p)));
   if (touring && list.length) { if (!anim) setChar(P(list[tIdx]), SPR.stand[0]); } else removeChar();
+  const keep = new Set(gshapes); old.forEach(s => keep.has(s) || s.setMap(null)); gold = null; // 새것을 다 그린 뒤에 예전 것을 지움 (선도 빈틈 없이)
   if (fitIt && (!touring || needFit)) { fit(list); needFit = false; }
   fetchMissing(list);
 }
@@ -4880,6 +4893,7 @@ function renderHomeMain() {
         <span class="stack">${(n.members || []).slice(0, 4).map(m => avHtml(m, 22)).join('')}</span></span><span class="go">일정 이어보기 →</span></button>`
       : `<div class="upc empty"><span class="tx"><b>첫 여행을 만들어 보세요</b><small>날짜와 도시만 정하면 일정이 시작돼요</small></span><button class="cta" data-sc="new">새 여행 만들기</button></div>`}
     <section class="hsec"><h2>지금 떠나기 좋은 곳</h2><div class="bd g2">${['오사카', '타이베이', '도쿄', '부산'].map(c => `<button class="dcard" data-city="${c}">${cardImg(c)}<b>${c}</b><small>${DEST[c].line}</small></button>`).join('')}</div></section>
+    <section class="hsec" id="hPicks" hidden></section>
     <button class="bband" data-sc="new"><span><b>함께 짜면 더 즐거운 여행</b><small>친구와 같은 일정을 같이 고쳐요</small></span><span class="ar" aria-hidden="true">→</span></button>
     <section class="hsec"><h2>취향대로 떠나는 여행</h2><p class="sub">이번 여행은 어떤 분위기인가요?</p>
       <div class="bd g2">${THEMES.map(([t, ph, pos], i) => `<button class="dcard" data-theme="${i}"><span class="im t">${img(ph, `${t} 테마 사진`, pos)}</span><b>${t}</b></button>`).join('')}</div></section>
@@ -4888,7 +4902,38 @@ function renderHomeMain() {
       <div class="bd"><button class="stayb" data-sc="stayA">${img('stay-v4', '', '50% 50%', 1)}<span class="cp"><b>일상에서 멀리,<br>바다 가까이</b><em>숙소 찾아보기 →</em></span></button>
       <p class="pnote">ⓘ 예약은 제휴 파트너에서 진행돼요</p></div></section>
     <button class="pband" data-sc="new"><span class="tx"><b>가고 싶은 곳을<br>하나의 일정으로</b><em>새 여행 만들기 →</em></span><img src="assets/wetrip/web/planning-360.png" width="112" height="112" alt="" loading="lazy"></button>`;
-  renderStories(); startHero();
+  renderStories(); renderPicks(); startHero();
+}
+/* 추천 일정: picks.json (tools/build-picks.mjs). 지금 가기 좋은 달인 일정부터 */
+let picks;
+const loadPicks = () => picks ??= fetch('picks.json').then(r => r.json()).then(j => j.picks || []).catch(() => { picks = null; return []; });
+const pickLen = p => p.nights ? `${p.nights}박 ${p.nights + 1}일` : '당일';
+async function renderPicks() {
+  const list = await loadPicks(), el = $('hPicks'); if (!el || !list.length) return;
+  const m = new Date().getMonth() + 1, now = p => p.best?.includes(m) ? 0 : 1;
+  el.hidden = false;
+  el.innerHTML = `<h2>위트립이 짜 둔 여행 일정</h2><p class="sub">그대로 가져와서 우리 일정으로 고쳐 써요</p>
+    <div class="bd prow">${[...list].sort((a, b) => now(a) - now(b)).map(p => `<button class="dcard" data-curated="${esc(p.id)}">${DEST[p.city] ? cardImg(p.city) : '<span class="im"></span>'}
+      <b>${esc(p.title)}</b><small>${esc(p.line)}</small><span class="tg">${pickLen(p)} · ${p.tags.map(esc).join(' · ')}</span></button>`).join('')}</div>`;
+}
+async function openCurated(id) {
+  const p = (await loadPicks()).find(x => x.id === id); if (!p) return;
+  const d = DEST[p.city];
+  $('cdBody').dataset.city = ''; $('cdBody').dataset.pick = id;
+  $('cdBody').innerHTML = `<button class="cd-x" aria-label="닫기" onclick="this.closest('dialog').close()">✕</button>
+    ${d ? `<div class="cd-ph">${img(d.ph, `${p.city} 풍경`, d.pos, d.big, 1)}</div>` : ''}
+    <div class="cd-in"${d ? '' : ' style="padding-top:24px"'}><h3 id="cdName">${esc(p.title)}</h3><p class="cd-line">${pickLen(p)} · ${esc(p.line)}</p>
+      <div class="cd-act"><button class="p" data-cd="import">내 여행으로 가져오기</button></div>
+      ${p.days.map((day, i) => `<h4 class="cd-day">${i + 1}일차</h4><ul class="cd-sp">${day.map(x => `<li><em>${esc(x.time || '')}</em><span>${esc(x.name)}<small>${esc(x.memo || '')}</small></span></li>`).join('')}</ul>`).join('')}
+      <p class="pnote">ⓘ 운영 시간·요금은 바뀔 수 있어요. 가기 전에 한 번 더 확인해 주세요. 좌표: Wikidata, © OpenStreetMap contributors</p></div>`;
+  if (!$('cityDlg').open) $('cityDlg').showModal();
+  $('cdBody').scrollTop = 0;
+}
+async function importPick(id) {
+  const p = (await loadPicks()).find(x => x.id === id); if (!p) return;
+  const t = cleanTrip({ title: p.title, start: addDays(today(), 30), abroad: !!p.abroad, country: p.country, cities: p.days.map(() => p.city), days: p.days }); // 날짜는 한 달 뒤로 임시, 사용자가 바꿈
+  go('t=' + await createTrip(t));
+  toast('내 여행으로 가져왔어요. 날짜는 ⋯ → 여행 정보 수정에서 바꿔요');
 }
 // 여행의 영감: 실제로 공유된 여행 글 중 사진 있는 글만 (없으면 섹션을 숨김)
 function renderStories() {
@@ -4936,6 +4981,7 @@ $('hHome').onclick = e => {
   }
   const c = t.closest('[data-city]'); if (c) return openCity(c.dataset.city);
   const th = t.closest('[data-theme]'); if (th) return openTheme(+th.dataset.theme);
+  const pk = t.closest('[data-curated]'); if (pk) return openCurated(pk.dataset.curated);
   const o = t.closest('[data-open]'); if (o) return (location.hash = 't=' + o.dataset.open);
   const po = t.closest('[data-post]'); if (po) return openPost(po.dataset.post);
   if (t.closest('#hSearch')) return openTheme(-1);
@@ -4952,9 +4998,11 @@ async function openCity(c) {
     <div class="cd-ph">${img(d.ph, `${c} 풍경`, d.pos, d.big, 1)}</div>
     <div class="cd-in"><h3 id="cdName">${c}</h3><p class="cd-line">${d.line}</p>
       <div class="cd-act"><button class="p" data-cd="new">${ro(c)} 여행 만들기</button><button data-cd="fly">항공권 보기</button><button data-cd="stay">숙소 보기</button></div>
-      <h4>추천 관광지</h4><ul class="cd-sp"><li><small>불러오는 중…</small></li></ul></div>`;
+      <div id="cdPk"></div><h4>추천 관광지</h4><ul class="cd-sp"><li><small>불러오는 중…</small></li></ul></div>`;
   $('cdBody').dataset.city = c;
   if (!$('cityDlg').open) $('cityDlg').showModal();
+  loadPicks().then(ps => { const p = ps.find(x => x.city === c), el = $('cdPk'); if (p && el && $('cdBody').dataset.city === c)
+    el.innerHTML = `<button class="cd-pk" data-cd-pick="${esc(p.id)}"><b>추천 일정 · ${esc(p.title)}</b><br><small>${pickLen(p)} · 그대로 가져와서 고쳐 써요 ›</small></button>`; });
   const sp = (await loadSpots())[c] || [];
   const ul = $('cdBody').querySelector('.cd-sp'); if (!ul || $('cdBody').dataset.city !== c) return;
   ul.innerHTML = sp.length ? sp.slice(0, 8).map(([name, , , cat, f]) => `<li><i${f ? ` style="background-image:url('${commonsThumb(f)}')"` : ''}></i><span>${esc(name)}<small>${esc(cat || '')}</small></span></li>`).join('')
@@ -4972,7 +5020,9 @@ function openTheme(i) { // i = -1: 검색(전체 여행지)
 $('cityDlg').onclick = e => {
   if (e.target === $('cityDlg')) return $('cityDlg').close(); // 바깥(배경) 누르면 닫기
   const cc = e.target.closest('[data-cd-city]'); if (cc) return openCity(cc.dataset.cdCity);
+  const cp = e.target.closest('[data-cd-pick]'); if (cp) return openCurated(cp.dataset.cdPick);
   const a = e.target.closest('[data-cd]')?.dataset.cd; if (!a) return;
+  if (a === 'import') { $('cityDlg').close(); return importPick($('cdBody').dataset.pick).catch(() => toast('가져오지 못했어요')); }
   const c = $('cdBody').dataset.city, d = DEST[c];
   $('cityDlg').close();
   if (a === 'new') return openNew(d ? { country: d.country, city: c } : {});
