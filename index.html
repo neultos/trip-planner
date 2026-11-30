@@ -84,7 +84,7 @@
   .day.on { background:var(--accent); color:#fff; }
   .day.on small { color:inherit; opacity:.7; }
   #dayWrap, .list-head { position:relative; }
-  .list-head { display:flex; align-items:center; gap:8px; padding:2px 20px 14px; flex:none; }
+  .list-head { display:flex; align-items:center; gap:8px; padding:2px 0 14px; flex:none; }
   .list-head h2 { margin:0; font-size:21px; font-weight:800; letter-spacing:-.02em; flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .list-head h2 small { font-size:14px; color:var(--muted); font-weight:500; margin-left:6px; }
   .mini { flex:none; font-size:13px; font-weight:600; padding:7px 11px; border-radius:10px; background:var(--bg2); }
@@ -1223,12 +1223,13 @@
   </nav>
   <div id="pane" hidden></div>
   <nav id="days" aria-label="일차 선택"></nav>
-  <div class="list-head">
-    <h2 id="dayTitle"></h2>
-    <button class="mini" id="cityBtn"></button>
-    <button class="mini accent" id="tourBtn">▶ 여정 보기</button>
-  </div>
   <div id="scroll">
+    <!-- 일차 제목 줄은 목록과 함께 스크롤 (고정하면 첫 카드 그림자가 경계에 잘림) -->
+    <div class="list-head">
+      <h2 id="dayTitle"></h2>
+      <button class="mini" id="cityBtn"></button>
+      <button class="mini accent" id="tourBtn">▶ 여정 보기</button>
+    </div>
     <div id="dayWrap"><div id="flights"></div>
     <ol id="stops"></ol></div>
   </div>
