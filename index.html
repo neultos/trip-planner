@@ -169,7 +169,7 @@
   body.at-home #psDim, body.touring #psDim { display:none; }
   .pinfo a.ph { display:block; }
   .pinfo a.gm-btn { display:block; margin-top:14px; padding:13px; border-radius:12px; background:var(--accent); color:#fff; text-align:center; font-size:14.5px; font-weight:700; }
-  .pin-on .pin { filter:drop-shadow(0 0 5px rgba(11,92,255,.6)); transform-origin:50% 100%; scale:1.3; }
+  .pin-on .pin { filter:drop-shadow(0 0 5px rgba(11,92,255,.6)); transform-origin:50% 85%; scale:1.3; }
   .ps-head { display:flex; align-items:center; gap:8px; padding:20px 12px 12px 16px; border-bottom:1px solid var(--line); position:relative; }
   .ps-head::before { content:''; position:absolute; top:7px; left:50%; width:40px; height:5px; margin-left:-20px; border-radius:3px; background:var(--line); }
   .ps-head b { flex:1; min-width:0; font-size:17px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -257,7 +257,8 @@
   .mvdays button b { display:block; font-size:15px; } .mvdays button small { color:var(--muted); font-size:12px; }
   .mvdays button:disabled { opacity:.35; }
   .danger-t { color:#e5484d; }
-  #tabs { display:flex; gap:0; margin:0 20px 12px; border-bottom:1px solid var(--line); flex:none; }
+  #tabs { display:flex; gap:0; margin:0 20px 12px; border-bottom:1px solid var(--line); flex:none; max-height:48px; overflow:hidden; transition:max-height .2s, opacity .2s, margin .2s; }
+  #sheet.tabs-up #tabs { max-height:0; opacity:0; margin-bottom:0; border-bottom-width:0; } /* 목록을 내리면 접고, 올리면 다시 */
   #tabs button { flex:1; padding:8px 0 10px; font-size:15px; font-weight:700; color:var(--muted); border-bottom:2.5px solid transparent; margin-bottom:-1px; }
   #tabs button[aria-pressed="true"] { color:var(--fg); border-color:var(--fg); }
   #sheet.alt #days, #sheet.alt .list-head, #sheet.alt #scroll { display:none; }
@@ -682,9 +683,9 @@
   body.at-home #toast, body.touring #toast, #searchView.on ~ #toast { bottom:calc(90px + var(--safe-b)); }
   body.at-home #toast { bottom:calc(150px + var(--safe-b)); }
 
-  .pin { position:relative; width:28px; height:40px; filter:drop-shadow(0 2px 3px rgba(0,0,0,.3)); }
+  .pin { position:relative; width:40px; height:46px; filter:drop-shadow(0 2px 3px rgba(0,0,0,.28)); }
   .pin svg { display:block; }
-  .pin span { position:absolute; inset:7px 0 auto; text-align:center; line-height:13px; color:#fff; font:700 13px Pretendard, system-ui, sans-serif; }
+  .pin span { position:absolute; inset:11px 0 auto; text-align:center; line-height:14px; color:#fff; font:800 14px Pretendard, system-ui, sans-serif; }
   .leaflet-control-zoom { display:none; }
   .leaflet-control-attribution { font-size:10px; }
 
@@ -2368,28 +2369,29 @@ function mLine(pts, o) {
       icons: o.dash ? [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: .9, strokeColor: o.color, scale: 3 }, offset: '0', repeat: '12px' }] : null }));
   } else L.polyline(pts, { color: o.color, weight: o.weight || 4, opacity: o.opacity ?? .9, dashArray: o.dash ? '2 9' : null, lineCap: 'round' }).addTo(layer);
 }
-// 위치 아이콘 모양 핀: 끝점이 (0,0), 머리 원 중심이 (0,-2.1)
-const PIN_D = 'M0,0C-.3,-.75 -1,-1.25 -1,-2.1A1,1 0 1 1 1,-2.1C1,-1.25 .3,-.75 0,0Z';
+// 핀: 흰 테두리 원 + 아래 작은 꼬리 (40×46, 끝점 (20,38), 원 중심 (20,18))
+const pinSvg = (c, sh) => `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="46" viewBox="0 0 40 46">${sh ? '<filter id="s" x="-30%" y="-30%" width="160%" height="160%"><feDropShadow dx="0" dy="2" stdDeviation="1.6" flood-opacity=".28"/></filter><g filter="url(#s)">' : '<g>'}<circle cx="20" cy="18" r="15" fill="#fff"/><path d="M15.5,31 L20,38 L24.5,31Z" fill="#fff" stroke="#fff" stroke-width="1.2" stroke-linejoin="round"/></g><circle cx="20" cy="18" r="13.2" fill="${c}"/></svg>`;
+const gPin = (c, k = 1) => ({ url: 'data:image/svg+xml;charset=UTF-8,' + encodeURIComponent(pinSvg(c, 1)), c,
+  scaledSize: new google.maps.Size(40 * k, 46 * k), anchor: new google.maps.Point(20 * k, 38 * k), labelOrigin: new google.maps.Point(20 * k, 18 * k) });
 function mPin(p, n, c, label, onClick) {
   const z = typeof n === 'number' ? 1000 - n : 1; // 겹치면 앞 번호가 위로
   if (useGoogle()) {
     // 같은 핀이면 지우고 새로 만들지 않고 그대로 씀. 구글 핀은 새로 그려지기까지 한두 박자 비어서 깜빡임
     const sig = `${key(p)}|${n}|${c}|${p.name}|${P(p)}`;
     let m = gold?.get(sig);
-    if (m) { gold.delete(sig); google.maps.event.clearListeners(m, 'click'); m.setIcon({ ...m.getIcon(), scale: 14 }); m.setZIndex(z); }
+    if (m) { gold.delete(sig); google.maps.event.clearListeners(m, 'click'); m.setIcon(gPin(c)); m.setZIndex(z); }
     else m = new google.maps.Marker({ map: gmap, position: G(P(p)), title: p.name, zIndex: z, optimized: false, // 크기 바꿀 때 깜빡임 방지
-      label: { text: String(n), color: '#fff', fontWeight: '700', fontSize: '13px' },
-      icon: { path: PIN_D, scale: 14, fillColor: c, fillOpacity: 1, strokeColor: '#fff', strokeWeight: 2, labelOrigin: new google.maps.Point(0, -2.1) } });
+      label: { text: String(n), color: '#fff', fontWeight: '800', fontSize: '14px' }, icon: gPin(c) });
     m.sig = sig; m.baseZ = z; m.addListener('click', onClick); gshapes.push(m); pins.set(key(p), m);
     if (label) gshapes.push(new google.maps.Marker({ map: gmap, position: G(P(p)), clickable: false, zIndex: 9,
-      icon: { path: 'M 0,0', scale: 1, labelOrigin: new google.maps.Point(0, -54) },
+      icon: { path: 'M 0,0', scale: 1, labelOrigin: new google.maps.Point(0, -48) },
       label: { text: label, fontSize: '12px', fontWeight: '700', color: '#1a1c20' } }));
     return;
   }
-  const mk = L.marker(P(p), { title: p.name, icon: L.divIcon({ className: '', html: `<div class="pin"><svg width="28" height="40" viewBox="-1.1 -3.2 2.2 3.25" aria-hidden="true"><path d="${PIN_D}" fill="${c}" stroke="#fff" stroke-width=".14"/></svg><span>${n}</span></div>`, iconSize: [28, 40], iconAnchor: [14, 40] }), zIndexOffset: z * 1000 })
+  const mk = L.marker(P(p), { title: p.name, icon: L.divIcon({ className: '', html: `<div class="pin">${pinSvg(c)}<span>${n}</span></div>`, iconSize: [40, 46], iconAnchor: [20, 38] }), zIndexOffset: z * 1000 })
     .on('click', onClick).addTo(layer);
   mk.baseZ = z * 1000; pins.set(key(p), mk);
-  if (label) mk.bindTooltip(esc(label), { permanent: true, direction: 'top', offset: [0, -42], className: 'plabel' });
+  if (label) mk.bindTooltip(esc(label), { permanent: true, direction: 'top', offset: [0, -38], className: 'plabel' });
 }
 function inView(pos) {
   if (useGoogle()) { const b = gmap.getBounds(); return !b || b.contains(G(pos)); }
@@ -2659,7 +2661,7 @@ let followK = null, followMute = 0, followRaf = 0;
 function markPin(k) {
   const old = pins.get(followK); followK = k;
   const on = (m, y) => m instanceof L.Marker ? (m.getElement()?.classList.toggle('pin-on', y), m.setZIndexOffset(y ? 5e6 : m.baseZ))
-    : (m.setIcon({ ...m.getIcon(), scale: y ? 19 : 14 }), m.setZIndex(y ? 5000 : m.baseZ));
+    : (m.setIcon(gPin(m.getIcon().c, y ? 1.3 : 1)), m.setZIndex(y ? 5000 : m.baseZ));
   if (old) on(old, false);
   if (pins.get(k)) on(pins.get(k), true);
 }
@@ -2680,6 +2682,19 @@ function followTop() {
   markPin(li.dataset.k); panVisible(P(findItem(cur, li.dataset.k)));
 }
 $('scroll').addEventListener('scroll', () => { followRaf ||= requestAnimationFrame(followTop); }, { passive: true });
+// 일정 목록을 아래로 내리면 '일정·예약·가계부·준비물' 줄을 접어 목록 자리를 넓힘, 조금이라도 올리면 다시 보임
+(() => {
+  let at = 0;
+  $('scroll').addEventListener('scroll', () => {
+    const sc = $('scroll'), y = sc.scrollTop, up = $('sheet').classList.contains('tabs-up');
+    if (y < 10) { if (up) $('sheet').classList.remove('tabs-up'); at = y; return; }
+    if (Math.abs(y - at) < 8) return;
+    // 접어서 목록이 다 들어가 버리면 다시 펼쳐지며 깜빡이므로, 충분히 길 때만 접음
+    if (y > at && !up && sc.scrollHeight - sc.clientHeight > 80) $('sheet').classList.add('tabs-up');
+    else if (y < at && up) $('sheet').classList.remove('tabs-up');
+    at = y;
+  }, { passive: true });
+})();
 // 일정 목록을 좌우로 밀면 옆 일차를 미리 그려 두고 손가락을 따라 함께 밀기
 (() => {
   let s = null, gs = [], busy = false;
