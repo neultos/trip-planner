@@ -169,7 +169,7 @@
   body.at-home #psDim, body.touring #psDim { display:none; }
   .pinfo a.ph { display:block; }
   .pinfo a.gm-btn { display:block; margin-top:14px; padding:13px; border-radius:12px; background:var(--accent); color:#fff; text-align:center; font-size:14.5px; font-weight:700; }
-  .pin-on .pin { box-shadow:0 0 0 5px rgba(11,92,255,.35); transform-origin:50% 100%; scale:1.3; }
+  .pin-on .pin { filter:drop-shadow(0 0 5px rgba(11,92,255,.6)); transform-origin:50% 100%; scale:1.3; }
   .ps-head { display:flex; align-items:center; gap:8px; padding:20px 12px 12px 16px; border-bottom:1px solid var(--line); position:relative; }
   .ps-head::before { content:''; position:absolute; top:7px; left:50%; width:40px; height:5px; margin-left:-20px; border-radius:3px; background:var(--line); }
   .ps-head b { flex:1; min-width:0; font-size:17px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -682,8 +682,9 @@
   body.at-home #toast, body.touring #toast, #searchView.on ~ #toast { bottom:calc(90px + var(--safe-b)); }
   body.at-home #toast { bottom:calc(150px + var(--safe-b)); }
 
-  .pin { width:30px; height:30px; border-radius:50% 50% 50% 0; transform:rotate(-45deg); display:grid; place-items:center; border:2px solid #fff; box-shadow:0 2px 6px rgba(0,0,0,.35); }
-  .pin span { transform:rotate(45deg); color:#fff; font:700 13px Pretendard, system-ui, sans-serif; }
+  .pin { position:relative; width:28px; height:40px; filter:drop-shadow(0 2px 3px rgba(0,0,0,.3)); }
+  .pin svg { display:block; }
+  .pin span { position:absolute; inset:7px 0 auto; text-align:center; line-height:13px; color:#fff; font:700 13px Pretendard, system-ui, sans-serif; }
   .leaflet-control-zoom { display:none; }
   .leaflet-control-attribution { font-size:10px; }
 
@@ -2367,6 +2368,8 @@ function mLine(pts, o) {
       icons: o.dash ? [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: .9, strokeColor: o.color, scale: 3 }, offset: '0', repeat: '12px' }] : null }));
   } else L.polyline(pts, { color: o.color, weight: o.weight || 4, opacity: o.opacity ?? .9, dashArray: o.dash ? '2 9' : null, lineCap: 'round' }).addTo(layer);
 }
+// 위치 아이콘 모양 핀: 끝점이 (0,0), 머리 원 중심이 (0,-2.1)
+const PIN_D = 'M0,0C-.3,-.75 -1,-1.25 -1,-2.1A1,1 0 1 1 1,-2.1C1,-1.25 .3,-.75 0,0Z';
 function mPin(p, n, c, label, onClick) {
   const z = typeof n === 'number' ? 1000 - n : 1; // 겹치면 앞 번호가 위로
   if (useGoogle()) {
@@ -2376,17 +2379,17 @@ function mPin(p, n, c, label, onClick) {
     if (m) { gold.delete(sig); google.maps.event.clearListeners(m, 'click'); m.setIcon({ ...m.getIcon(), scale: 14 }); m.setZIndex(z); }
     else m = new google.maps.Marker({ map: gmap, position: G(P(p)), title: p.name, zIndex: z, optimized: false, // 크기 바꿀 때 깜빡임 방지
       label: { text: String(n), color: '#fff', fontWeight: '700', fontSize: '13px' },
-      icon: { path: google.maps.SymbolPath.CIRCLE, scale: 14, fillColor: c, fillOpacity: 1, strokeColor: '#fff', strokeWeight: 2 } });
+      icon: { path: PIN_D, scale: 14, fillColor: c, fillOpacity: 1, strokeColor: '#fff', strokeWeight: 2, labelOrigin: new google.maps.Point(0, -2.1) } });
     m.sig = sig; m.baseZ = z; m.addListener('click', onClick); gshapes.push(m); pins.set(key(p), m);
     if (label) gshapes.push(new google.maps.Marker({ map: gmap, position: G(P(p)), clickable: false, zIndex: 9,
-      icon: { path: 'M 0,0', scale: 1, labelOrigin: new google.maps.Point(0, -30) },
+      icon: { path: 'M 0,0', scale: 1, labelOrigin: new google.maps.Point(0, -54) },
       label: { text: label, fontSize: '12px', fontWeight: '700', color: '#1a1c20' } }));
     return;
   }
-  const mk = L.marker(P(p), { title: p.name, icon: L.divIcon({ className: '', html: `<div class="pin" style="background:${c}"><span>${n}</span></div>`, iconSize: [30, 30], iconAnchor: [15, 30] }), zIndexOffset: z * 1000 })
+  const mk = L.marker(P(p), { title: p.name, icon: L.divIcon({ className: '', html: `<div class="pin"><svg width="28" height="40" viewBox="-1.1 -3.2 2.2 3.25" aria-hidden="true"><path d="${PIN_D}" fill="${c}" stroke="#fff" stroke-width=".14"/></svg><span>${n}</span></div>`, iconSize: [28, 40], iconAnchor: [14, 40] }), zIndexOffset: z * 1000 })
     .on('click', onClick).addTo(layer);
   mk.baseZ = z * 1000; pins.set(key(p), mk);
-  if (label) mk.bindTooltip(esc(label), { permanent: true, direction: 'top', offset: [0, -30], className: 'plabel' });
+  if (label) mk.bindTooltip(esc(label), { permanent: true, direction: 'top', offset: [0, -42], className: 'plabel' });
 }
 function inView(pos) {
   if (useGoogle()) { const b = gmap.getBounds(); return !b || b.contains(G(pos)); }
@@ -2699,9 +2702,13 @@ $('scroll').addEventListener('scroll', () => { followRaf ||= requestAnimationFra
     lh().append(h); $('dayWrap').append(box); gs = [h, box];
     return w;
   };
-  let clr = 0; const later = () => { clearTimeout(clr); clr = setTimeout(clear, 310); }; // 되돌아간 뒤 정리 (다음 손가락이 오면 취소)
+  let clr = 0, fin = null, ft = 0; const later = () => { clearTimeout(clr); clr = setTimeout(clear, 310); }; // 되돌아간 뒤 정리 (다음 손가락이 오면 취소)
   const back = () => { if (s?.h) { put(0, 300); later(); } s = null; };
-  $('scroll').addEventListener('touchstart', e => { clearTimeout(clr); s = !busy && e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0 } : null; }, { passive: true });
+  $('scroll').addEventListener('touchstart', e => {
+    clearTimeout(clr);
+    if (busy) { clearTimeout(ft); fin(); } // 넘어가는 중에 또 밀면 애니메이션을 바로 끝내고 다음 일차로 이어서
+    s = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, dx: 0 } : null;
+  }, { passive: true });
   $('scroll').addEventListener('touchmove', e => {
     if (!s) return;
     if (drag || press?.armed || Date.now() < suppressUntil) return back(); // 끌어 옮기기 중엔 제외
@@ -2723,7 +2730,8 @@ $('scroll').addEventListener('scroll', () => { followRaf ||= requestAnimationFra
     if (Math.abs(dx) < 60 || !w || !gs[1]) { put(0, 300); return later(); }
     const ms = Math.round(Math.min(440, Math.max(300, (w - Math.abs(dx)) * 1.1))); // 남은 거리가 길수록 천천히
     busy = true; put(-sign * w, ms);
-    setTimeout(() => {
+    ft = setTimeout(fin = () => {
+      if (!busy) return;
       try {
         const y = gs[1]?.getBoundingClientRect().top;
         tab(n)?.click(); $('stops').classList.remove('sw');
@@ -3384,8 +3392,9 @@ function syncPside(p) {
   const chips = chip('🕒', p.time) + chip('🚶', p.move && p.move + '로 이동') + chip('⏰', p.alarm ? p.alarm + ' 알람' : '');
   $('psItem').innerHTML = `${chips ? `<div class="ps-chips">${chips}</div>` : ''}
     ${p.place || p.addr ? `<p class="ps-addr">🗺️ ${esc(p.place || p.addr)}</p>` : ''}
+    ${p.memo ? `<section class="ps-sec"><h4>메모</h4><p class="ps-memo">${esc(p.memo)}</p></section>` : ''}
     <div class="ps-acts">${hasPos(p) ? `<a href="${esc(dirUrl(p))}" target="_blank" rel="noopener">🧭 길찾기</a>` : ''}<a href="${esc(blogUrl(p))}" target="_blank" rel="noopener">📝 블로그 후기</a></div>
-    <section class="ps-sec"><h4>메모</h4>${p.memo ? `<p class="ps-memo">${esc(p.memo)}</p>` : '<button type="button" class="ps-empty" data-ps="edit">+ 메모 적기</button>'}</section>
+    ${p.memo ? '' : '<section class="ps-sec"><h4>메모</h4><button type="button" class="ps-empty" data-ps="edit">+ 메모 적기</button></section>'}
     <section class="ps-sec"><h4>지출${px.length ? `<small>${expSum(px)}</small>` : ''}</h4>
       ${px.map(e => `<button type="button" class="exp" data-pe="${esc(e.id)}"><span class="ic">${ECATS[e.cat] || '💳'}</span><span class="t"><b>${esc(e.title)}</b><small>${esc(e.cat)}</small></span><span class="amt">${money(e.amt, e.cur)}</span></button>`).join('')}
       <button type="button" class="ps-empty" data-ps="exp">+ 지출 기록</button></section>
