@@ -120,11 +120,13 @@
   .num.off { background:var(--line) !important; color:var(--muted); }
   .num.blank { visibility:hidden; } /* 위치 없는 직접 입력 일정: 번호 자리는 비우고 점선만 지나감 */
   /* 모든 카드 같은 높이(64px): [시간] 제목 1줄 / 아이콘·보조 1줄 [⋮] */
-  .card { flex:1; min-width:0; height:64px; background:#fff; border:1px solid var(--line); border-radius:12px; padding:0 4px 0 14px; transition:box-shadow .3s, border-color .3s; }
+  .card { flex:1; min-width:0; min-height:64px; background:#fff; border:1px solid var(--line); border-radius:12px; padding:11px 4px 11px 14px; transition:box-shadow .3s, border-color .3s; }
   .flash .card { box-shadow:0 0 0 2px var(--accent); }
-  .row1 { display:flex; gap:12px; align-items:center; height:100%; cursor:pointer; }
-  .tm { flex:none; width:40px; font-size:14px; font-weight:700; color:var(--fg); font-variant-numeric:tabular-nums; letter-spacing:-.01em; }
-  .notime .tm { display:none; }
+  .row1 { display:flex; gap:12px; align-items:center; min-height:40px; cursor:pointer; }
+  .row1 > .vote, .row1 > .kebab { align-self:flex-start; margin-top:4px; }
+  .tm { flex:none; font-weight:700; color:var(--fg); font-variant-numeric:tabular-nums; }
+  /* 메모: 여행 중 가장 많이 보는 정보라 카드에 3줄까지 그대로 (전체는 카드를 눌러 옆 패널) */
+  .cmemo { margin:8px 0 0; padding:0 10px; border-block:8px solid var(--bg2); border-radius:8px; background:var(--bg2); /* 위아래 여백을 테두리로: 3줄 넘는 글이 여백에 비치지 않게 */ font-size:13px; line-height:19px; color:var(--fg); white-space:pre-wrap; word-break:break-word; display:-webkit-box; -webkit-line-clamp:3; -webkit-box-orient:vertical; overflow:hidden; }
   .row1 .t { flex:1; min-width:0; }
   .l1 { display:flex; align-items:center; gap:6px; min-width:0; }
   .l1 b { font-size:15px; line-height:22px; font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
@@ -297,6 +299,7 @@
   #iaTitle span:first-child { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .cand .card { background:var(--bg2); border:1px dashed #c4cad4; }
   .cand .l1 b { color:var(--muted); }
+  .cand .cmemo { background:#fff; border-color:#fff; }
   .row1 .vote { flex:none; display:flex; align-items:center; gap:4px; height:32px; padding:0 10px; border-radius:999px; font-size:13px; font-weight:600; background:#fff; border:1px solid var(--line); color:var(--fg); font-variant-numeric:tabular-nums; }
   .row1 .vote svg { width:14px; height:14px; }
   .row1 .vote.on { background:var(--accent); border-color:var(--accent); color:#fff; }
@@ -2771,17 +2774,17 @@ function render() {
       gap = `<li class="gap"><span>${m < 2000 ? SVG(IC.walk) : ''}${m < 2000 ? `도보 약 ${Math.max(1, Math.round(m * 1.3 / 75))}분 · ` : ''}직선 ${distText(m)}</span><a class="gapgo" href="${esc(dirUrl(p, prev, m < 2000 ? 'walking' : ''))}" target="_blank" rel="noopener" aria-label="${esc(prev.name)}에서 ${esc(p.name)}까지 길찾기">길찾기${SVG(IC.route)}</a></li>`; } prev = p; }
     const vs = votesOf(p), mine = vs.includes(myId);
     const k = key(p), isSel = sel.has(k), open = !sel.size && openK === k;
-    // 카드 높이를 모두 같게: 제목 1줄 + 보조 1줄. 메모는 첫 줄만(전체는 눌러서 옆 패널)
+    // 카드 틀은 같게: 제목 1줄 + 보조 1줄(시간은 있을 때만 맨 앞) + 메모(있으면 3줄까지, 전체는 눌러서 옆 패널)
     const sub = p.cand ? ['후보']
-      : [p.type || '기타', (p.memo || '').split('\n')[0].trim() || p.place || p.addr, p.move, px.length ? expSum(px) : ''].filter(Boolean).map(esc);
+      : [p.type || '기타', p.place || p.addr, p.move, px.length ? expSum(px) : ''].filter(Boolean).map(esc);
     return gap + `<li class="stop${p.cand ? ' cand' : ''}${isSel ? ' sel' : ''}${open ? ' open' : ''}" data-k="${esc(k)}">
       <span class="num${num || isSel ? '' : ' off'}${!num && !isSel && !p.cand ? ' blank' : ''}" style="background:${isSel ? 'var(--accent)' : p.cand ? '#9aa1ab' : color(cur)}">${isSel ? '✓' : num || (p.cand ? '?' : '')}</span>
       <div class="card">
         <div class="row1" data-act="focus">
-          ${p.cand ? '' : `<time class="tm">${esc(p.time || '')}</time>`}
           <div class="t">
             <div class="l1"><b>${esc(p.name)}</b>${p.alarm ? `<span class="pill" aria-label="알람 ${esc(p.alarm)}">${SVG(IC.bell)}${esc(p.alarm)}</span>` : ''}${cnt ? `<span class="pill" aria-label="첨부 ${cnt}개">${SVG(IC.clip)}${cnt}</span>` : ''}</div>
-            <small><i class="ti" style="color:${p.cand ? '#9aa1ab' : T.c}">${SVG(IC[T.i])}</i><span>${sub.join(' · ')}</span>${p.cand && vs.length ? `<span class="stack">${vs.slice(0, 4).map(id => avHtml(trip.members.find(m => m.id === id), 16)).join('')}</span>` : ''}${p.cand ? '<button data-act="confirm" class="confirm">일정으로 확정</button>' : ''}</small>
+            <small><i class="ti" style="color:${p.cand ? '#9aa1ab' : T.c}">${SVG(IC[T.i])}</i>${p.time && !p.cand ? `<time class="tm">${esc(p.time)}</time>` : ''}<span>${sub.join(' · ')}</span>${p.cand && vs.length ? `<span class="stack">${vs.slice(0, 4).map(id => avHtml(trip.members.find(m => m.id === id), 16)).join('')}</span>` : ''}${p.cand ? '<button data-act="confirm" class="confirm">일정으로 확정</button>' : ''}</small>
+            ${p.memo ? `<p class="cmemo">${esc(p.memo)}</p>` : ''}
           </div>
           ${p.cand ? `<button data-act="vote" class="vote${mine ? ' on' : ''}" aria-pressed="${mine}" aria-label="가고 싶어요 ${vs.length}명">${SVG(IC.thumb)}${vs.length}</button>` : ''}
           <button data-act="more" class="kebab" aria-label="${esc(p.name)} 메뉴"><svg width="4" height="18" viewBox="0 0 4 18" fill="currentColor" aria-hidden="true"><circle cx="2" cy="2" r="2"/><circle cx="2" cy="9" r="2"/><circle cx="2" cy="16" r="2"/></svg></button>
@@ -2791,7 +2794,6 @@ function render() {
   }).join('') + (items.length > 1 && !sel.size ? '<li class="hint">꾹 눌러 끌면 순서 바꾸기 · 날짜 탭에 놓으면 그날로 이동 · 꾹 누르면 여러 개 선택</li>' : '')
     : `<li class="empty">아직 일정이 없어요.<br>가고 싶은 곳을 추가해 보세요.</li>`;
   // 점선은 첫 번호 가운데부터 마지막 번호 가운데까지만
-  $('stops').classList.toggle('notime', !items.some(p => p.time)); // 시간이 하나도 없으면 시간 칸을 없앰
   const st = [...$('stops').querySelectorAll('.stop')], has = st.map(li => !!li.querySelector('.num:not(.blank)'));
   const f = has.indexOf(true), l = has.lastIndexOf(true);
   st.forEach((li, i) => { li.classList.toggle('ln', f < l && i >= f && i <= l); li.classList.toggle('ln-s', i === f); li.classList.toggle('ln-e', i === l); });
