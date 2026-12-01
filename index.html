@@ -211,6 +211,7 @@
   .ps-sec h4 small { font-size:11.5px; font-weight:500; color:var(--muted); }
   #psPlace:not([hidden]) + #psItem { margin-top:18px; padding-top:16px; border-top:1px solid var(--line); }
   .pp-load { height:190px; border-radius:14px; background:var(--bg2); display:grid; place-items:center; color:var(--muted); font-size:13px; }
+  #psMemo:not(:empty) { margin:2px 0 14px; }
   .ps-memo { margin:0; padding:12px 14px; border-radius:12px; background:var(--bg2); font-size:14px; line-height:1.6; white-space:pre-wrap; word-break:break-word; }
   .ps-empty { display:block; width:100%; padding:12px; border:1px dashed var(--line); border-radius:12px; color:var(--accent-ink); font-size:13.5px; font-weight:600; text-align:center; }
   .ps-docs { list-style:none; margin:0 0 8px; padding:0; display:grid; grid-template-columns:repeat(auto-fill, minmax(84px, 1fr)); gap:8px; max-width:420px; }
@@ -1627,7 +1628,7 @@
 </dialog>
 
 <div id="alarmPop" role="alert"><div><b id="aTitle"></b><span id="aBody"></span></div><button id="aOk">확인</button></div>
-<aside id="pside" aria-label="일정 상세"><div class="ps-head"><div class="ps-tt"><small id="psCat"></small></div><button id="psEdit" class="ps-edit">편집</button><button id="psX" aria-label="일정 상세 닫기">✕</button></div><div id="psBody"><h3 id="psName" class="ps-name"></h3><div id="psPlace" class="pinfo"></div><div id="psItem"></div></div></aside><div id="psDim" aria-hidden="true"></div>
+<aside id="pside" aria-label="일정 상세"><div class="ps-head"><div class="ps-tt"><small id="psCat"></small></div><button id="psEdit" class="ps-edit">편집</button><button id="psX" aria-label="일정 상세 닫기">✕</button></div><div id="psBody"><h3 id="psName" class="ps-name"></h3><div id="psMemo"></div><div id="psPlace" class="pinfo"></div><div id="psItem"></div></div></aside><div id="psDim" aria-hidden="true"></div>
 <div id="guide" hidden role="dialog" aria-modal="true" aria-label="손가락 사용법 안내">
   <div class="gd-ph" aria-hidden="true">
     <div class="gd-map">🗺️</div>
@@ -3401,13 +3402,13 @@ function syncPside(p) {
   if (!psLayer) { psLayer = true; pushLayer(); }
   if (b.dataset.k !== key(p)) { b.dataset.k = key(p); b.scrollTop = 0; }
   $('psName').textContent = p.name;
+  $('psMemo').innerHTML = p.memo ? `<p class="ps-memo">${esc(p.memo)}</p>` : ''; // 메모는 이름 바로 아래 (구글 장소 정보보다 먼저)
   const T = typeOf(p), fl = filesOf(p), px = expOf(p);
   $('psCat').textContent = `${T.e} ${p.type || '기타'}`;
   const chip = (e, t) => t ? `<span class="ps-chip">${e} ${esc(t)}</span>` : '';
   const chips = chip('🕒', p.time) + chip('🚶', p.move && p.move + '로 이동') + chip('⏰', p.alarm ? p.alarm + ' 알람' : '');
   $('psItem').innerHTML = `${chips ? `<div class="ps-chips">${chips}</div>` : ''}
     ${p.place || p.addr ? `<p class="ps-addr">🗺️ ${esc(p.place || p.addr)}</p>` : ''}
-    ${p.memo ? `<section class="ps-sec"><h4>메모</h4><p class="ps-memo">${esc(p.memo)}</p></section>` : ''}
     <div class="ps-acts">${hasPos(p) ? `<a href="${esc(dirUrl(p))}" target="_blank" rel="noopener">🧭 길찾기</a>` : ''}<a href="${esc(blogUrl(p))}" target="_blank" rel="noopener">📝 블로그 후기</a></div>
     ${p.memo ? '' : '<section class="ps-sec"><h4>메모</h4><button type="button" class="ps-empty" data-ps="edit">+ 메모 적기</button></section>'}
     <section class="ps-sec"><h4>지출${px.length ? `<small>${expSum(px)}</small>` : ''}</h4>
