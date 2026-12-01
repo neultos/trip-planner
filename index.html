@@ -252,7 +252,9 @@
   #selBar[hidden] { display:none; }
   #selBar b { flex:1; font-size:14px; padding-left:4px; }
   #selBar button { font-size:13.5px; font-weight:700; padding:9px 12px; border-radius:10px; background:var(--bg2); }
-  #selBar #selMove { background:var(--accent); color:#fff; }
+  #selBar #selMove, #selBar #selSave { background:var(--accent); color:#fff; }
+  #selBar.dr #selMove { background:var(--bg2); color:inherit; }
+  #selBar button[hidden] { display:none; }
   .mvdays { display:grid; grid-template-columns:1fr 1fr; gap:8px; max-height:50dvh; overflow-y:auto; }
   .mvdays button { text-align:left; padding:12px; border-radius:12px; background:var(--bg2); }
   .mvdays button b { display:block; font-size:15px; } .mvdays button small { color:var(--muted); font-size:12px; }
@@ -1236,7 +1238,7 @@
     <div id="dayWrap"><div id="flights"></div>
     <ol id="stops"></ol></div>
   </div>
-  <div id="selBar" hidden><b id="selN"></b><button id="selMove">📅 다른 날로</button><button id="selDel">🗑 삭제</button><button id="selX" aria-label="선택 취소">취소</button></div>
+  <div id="selBar" hidden><b id="selN"></b><button id="selMove">📅 다른 날로</button><button id="selDel">🗑 삭제</button><button id="selX" aria-label="취소">취소</button><button id="selSave" hidden>저장</button></div>
   <button id="addPlace" aria-label="일정 추가"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
 </section>
 
@@ -2175,7 +2177,7 @@ function reveal(root) {
 }
 
 function showHome() {
-  unsub?.(); unsub = null; tripId = null; loaded = false; stopTour();
+  unsub?.(); unsub = null; tripId = null; loaded = false; draft = null; stopTour();
   document.body.classList.add('at-home'); $('invite').classList.remove('on'); renderMe();
   // 버튼을 눌러 홈으로 왔거나 앱을 막 켰으면 바로 한 번 막아 둠. 켜자마자 쌓은 기록은 크롬이 건너뛰지만, 화면을 한 번이라도 누르면 다시 살려 줌
   if (!showHome.ran && history.state?.layer) history.replaceState(null, ''); // 지난번에 남은 팝업 기록이면 지움 (있으면 홈 보호가 안 걸림)
@@ -2271,11 +2273,13 @@ async function createTrip(t) {
 function openTrip(id) {
   unsub?.(); stopTour();
   tripId = id; cur = 0; loaded = false; docs = []; sel.clear(); openK = null;
-  trip = fix({ ...blank(), title: '불러오는 중…' }); render();
+  draft = null; trip = fix({ ...blank(), title: '불러오는 중…' }); render();
   loadDocs().then(() => tripId === id && render());
   unsub = fs.onSnapshot(fs.doc(db, 'trips', id), snap => {
     if (!snap.exists()) return toast('없는 일정이에요. 링크를 확인해 주세요');
-    trip = fix(JSON.parse(snap.data().data)); loaded = true;
+    if (draft) { draft.server = snap.data().data; trip = fix(JSON.parse(draft.server)); draft.ops.forEach(f => f(trip)); } // 저장 전 바꾼 순서는 새로 받은 내용 위에 다시 얹음
+    else trip = fix(JSON.parse(snap.data().data));
+    loaded = true;
     cur = Math.min(cur, trip.days.length - 1);
     if (cur === 0 && span(trip.start, today()) > 0 && span(today(), trip.end) >= 0 && !openTrip.jumped) {
       cur = span(trip.start, today()); openTrip.jumped = true; // 여행 중이면 오늘 일차부터
@@ -2829,7 +2833,7 @@ function render() {
         ${p.memo ? `<p class="cmemo" data-act="focus"><span>${esc(p.memo)}</span></p>` : ''}
       </div>
     </li>`;
-  }).join('') + (items.length > 1 && !sel.size ? '<li class="hint">꾹 눌러 끌면 순서 바꾸기 · 날짜 탭에 놓으면 그날로 이동 · 꾹 누르면 여러 개 선택</li>' : '')
+  }).join('') + (items.length > 1 && !sel.size ? '<li class="hint">꾹 눌러 끌면 순서 바꾸기 · 날짜 탭에 놓으면 그날로 이동 · 꾹 누르면 여러 개 선택 · 다 바꾸면 [저장]</li>' : '')
     : `<li class="empty">아직 일정이 없어요.<br>가고 싶은 곳을 추가해 보세요.</li>`;
   // 점선은 첫 번호 가운데부터 마지막 번호 가운데까지만
   const st = [...$('stops').querySelectorAll('.stop')], has = st.map(li => !!li.querySelector('.num:not(.blank)'));
@@ -2838,8 +2842,9 @@ function render() {
   // 이날 밤 숙소가 없거나 첫날 항공편이 없으면 찾기 버튼
   const needStay = loaded && cur < trip.days.length - 1 && !items.some(p => p.type === '숙소'), needFly = loaded && trip.abroad && cur === 0 && !trip.flights.length;
   if (!sel.size && (needStay || needFly)) $('stops').insertAdjacentHTML('beforeend', `<li class="book-row">${needFly ? `<button data-book="fly">${SVG(IC.plane)}항공권 찾기</button>` : ''}${needStay ? `<button data-book="stay">${SVG(IC.bed)}오늘 밤 숙소 찾기</button>` : ''}</li>`);
-  $('selBar').hidden = !sel.size;
-  $('selN').textContent = `${sel.size}개 선택`;
+  $('selBar').hidden = !sel.size && !draft; $('selBar').classList.toggle('dr', !!draft);
+  $('selN').textContent = sel.size ? `${sel.size}개 선택` : '순서를 바꿨어요';
+  $('selMove').hidden = $('selDel').hidden = !sel.size; $('selSave').hidden = !draft;
 
   if (ghostOnly) return; // 옆 일차 미리 그리기용
   const op = openK && !sel.size && items.find(p => key(p) === openK);
@@ -2889,9 +2894,23 @@ function toggleSel(k, on) {
 }
 const keysInOrder = keys => dayItems(cur).map(key).filter(k => keys.includes(k));
 // 옮기기: 다른 날이면 그날 맨 뒤에, 같은 날이면 anchor(이 일정 앞) 자리에. 친구가 동시에 고쳐도 id 기준이라 안전
-function moveItems(keys, toDay, anchor = null) {
+// 끌어서 바꾼 순서는 화면에만 먼저 반영하고 [저장]을 눌러야 저장 ([취소]면 되돌림). 실수로 끌어도 안전하게
+let draft = null; // { ops: 바꾼 동작들, server: 마지막으로 받은 원본 }
+function stage(fn) {
+  if (!draft) draft = { ops: [], server: JSON.stringify(trip) };
+  draft.ops.push(fn); fn(trip); render();
+}
+function endDraft(save) {
+  const d = draft; if (!d) return;
+  draft = null; sel.clear(); openK = null;
+  trip = fix(JSON.parse(d.server)); cur = Math.min(cur, trip.days.length - 1);
+  if (save) { change(t => d.ops.forEach(f => f(t))); toast('바꾼 순서를 저장했어요'); } else render();
+}
+addEventListener('beforeunload', e => { if (draft) e.preventDefault(); }); // 저장 안 하고 나가면 한 번 묻기
+function moveItems(keys, toDay, anchor = null, staged = false) {
   const d = cur;
-  change(t => {
+  sel.clear(); openK = null; // 아래에서 다시 그리기 전에 선택을 풀어야 막대 글자가 맞음
+  (staged || draft ? stage : change)(t => {
     const from = t.days[d] || [], moved = from.filter(x => keys.includes(key(x)));
     if (!moved.length) return;
     t.days[d] = from.filter(x => !keys.includes(key(x)));
@@ -2908,7 +2927,8 @@ function openMove(keys) {
   $('moveDlg').showModal();
 }
 $('mvDays').onclick = e => { const b = e.target.closest('[data-mv]'); if (!b || !moveKeys) return; $('moveDlg').close(); moveItems(moveKeys, +b.dataset.mv); moveKeys = null; };
-$('selX').onclick = () => { sel.clear(); render(); };
+$('selX').onclick = () => { if (draft) { if (confirm('바꾼 순서를 취소하고 원래대로 되돌릴까요?')) endDraft(false); } else { sel.clear(); render(); } };
+$('selSave').onclick = () => endDraft(true);
 $('selMove').onclick = () => openMove(keysInOrder([...sel]));
 $('selDel').onclick = () => {
   const keys = [...sel], d = cur;
@@ -2939,7 +2959,7 @@ function pressStart(e, kind, el) {
   press = { kind, el, x: e.clientX, y: e.clientY, armed: false };
   // 꾹 누르면 목록이 다시 그려져 손가락 아래 요소가 바뀌어도 touchmove는 원래 요소로 옴 → 거기서 스크롤을 막아야 끌기가 이어짐
   if (e.pointerType === 'touch') e.target.addEventListener('touchmove', ev => { if (drag || press?.armed) ev.preventDefault(); }, { passive: false });
-  if (kind === 'item' && sel.has(el.dataset.k)) { press.armed = press.instant = true; return; } // 이미 선택된 카드는 바로 끌기 (톡 누르면 선택 해제)
+  // 선택된 카드도 꾹 눌러야 끌기 (바로 끌면 목록을 스크롤하려다 순서가 바뀜)
   press.timer = setTimeout(() => {
     if (!press) return;
     press.armed = true; navigator.vibrate?.(12);
@@ -3046,15 +3066,15 @@ function dragEnd(cancel = false) {
   document.querySelectorAll('.dragging, .drop, .dropl, .dropr, .lift').forEach(x => x.classList.remove('dragging', 'drop', 'dropl', 'dropr', 'lift'));
   if (cancel) return render();
   if (d.kind === 'day') { if (d.to != null) moveDay(d.from, d.to); else render(); return; }
-  if (d.day != null) return moveItems(d.keys, d.day);
-  if (d.anchor !== undefined && !d.keys.includes(d.anchor)) return moveItems(d.keys, cur, d.anchor);
+  if (d.day != null) return moveItems(d.keys, d.day, null, true);
+  if (d.anchor !== undefined && !d.keys.includes(d.anchor)) return moveItems(d.keys, cur, d.anchor, true);
   if (d.keys.length === 1) sel.clear(); // 꾹 눌러 끌다가 제자리에 놓으면 선택도 풀기
   render();
 }
 // 날짜 순서 바꾸기: 일정·도시·가계부 날짜가 함께 움직이고, 날짜(달력)는 자리에 남음
 function moveDay(from, to) {
   if (to > from) to--; if (to === from) return render();
-  change(t => {
+  stage(t => {
     const perm = t.days.map((_, i) => i), [x] = perm.splice(from, 1); perm.splice(to, 0, x);
     const inv = []; perm.forEach((old, nw) => { inv[old] = nw; });
     t.days = perm.map(i => t.days[i] || []); t.cities = perm.map(i => t.cities[i] || '');
