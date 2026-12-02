@@ -374,6 +374,9 @@
   dialog[open] { animation:up .28s cubic-bezier(.2,.8,.2,1); }
   @keyframes up { from { transform:translateY(60px); opacity:.3; } }
   dialog::backdrop { background:rgba(0,0,0,.4); }
+  #imgDlg { padding:0; margin:0; width:100vw; max-width:none; height:100dvh; max-height:none; border-radius:0; background:#000; overflow:auto; }
+  #imgDlg img { display:block; width:100%; min-height:100%; object-fit:contain; }
+  #imgDlg button { position:fixed; top:calc(12px + env(safe-area-inset-top)); right:12px; width:44px; height:44px; border-radius:50%; background:rgba(0,0,0,.5); color:#fff; font-size:20px; }
   dialog h3 { margin:0 0 18px; font-size:20px; font-weight:800; letter-spacing:-.02em; }
   dialog label { display:block; font-size:13px; color:var(--muted); margin-bottom:14px; }
   dialog input, dialog select, dialog textarea { display:block; width:100%; margin-top:6px; min-height:46px; border-radius:12px; border:0; background:var(--bg2); padding:0 14px; font-size:16px; }
@@ -1579,6 +1582,7 @@
 </dialog>
 
 <!-- 예약 서류함 -->
+<dialog id="imgDlg" aria-label="첨부 사진"><img id="imgView" alt=""><button type="button" aria-label="닫기">✕</button></dialog>
 <dialog id="docsDlg">
   <form method="dialog">
     <h3 id="dHead">📎 예약 서류함</h3>
@@ -3452,7 +3456,13 @@ function syncPside(p) {
   loadPinfo(p.gid);
 }
 const blogUrl = p => `https://m.search.naver.com/search.naver?where=m_blog&query=${encodeURIComponent(p.name)}`;
+// 사진은 앱 안에서 크게 보기 (새 창으로 열면 폰·홈 화면 앱에서 막혀 아무 반응이 없었음), PDF는 새 창
+$('imgDlg').onclick = () => { $('imgDlg').close(); $('imgView').removeAttribute('src'); };
 const openDoc = d => {
+  if (/^image\//.test(d.type || d.blob?.type)) {
+    $('imgView').removeAttribute('src'); $('imgDlg').showModal();
+    return fileUrl(d).then(u => u ? ($('imgView').src = u) : ($('imgDlg').close(), toast('사진을 열지 못했어요. 인터넷 연결을 확인해 주세요')));
+  }
   if (!d.shared) {
     const a = document.createElement('a'); a.href = URL.createObjectURL(d.blob); a.target = '_blank'; a.rel = 'noopener';
     document.body.append(a); a.click(); a.remove();
@@ -3469,7 +3479,7 @@ $('psItem').onclick = e => {
   if (a === 'exp') openExp(null, { p: psP, d: cur });
   const pe = e.target.closest('[data-pe]'); if (pe) return openExp(trip.expenses.find(x => x.id === pe.dataset.pe));
   if (a === 'attach') { if (loaded && !isMember()) return showInvite(); docsFor = { p: psP, day: cur }; $('fileDoc').click(); }
-  if (dc) { const d = docs.find(v => v.id === dc.dataset.doc); if (d) openDoc(d); }
+  if (dc) { const d = allDocs().find(v => v.id === dc.dataset.doc); if (d) openDoc(d); } // 공유 첨부(trip.files)도 찾음
 };
 $('psX').onclick = () => { openK = null; render(); };
 // 창 바깥을 누르면 닫힘 (다른 일정 카드를 누르면 그 장소로 바뀜)
