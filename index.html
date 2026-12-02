@@ -2692,14 +2692,17 @@ function followTop() {
 $('scroll').addEventListener('scroll', () => { followRaf ||= requestAnimationFrame(followTop); }, { passive: true });
 // 일정 목록을 아래로 내리면 '일정·예약·가계부·준비물' 줄을 접어 목록 자리를 넓힘, 조금이라도 올리면 다시 보임
 (() => {
-  let at = 0;
+  let at = 0, lockT = 0;
+  // 접고 펴면 목록 높이가 바뀌어 맨 아래에서는 스크롤 위치가 저절로 밀림 → 그걸 손가락으로 올린 걸로 보고 다시 펴서 떨리던 문제: 바뀌는 동안(0.2초)은 무시
+  const flip = on => { $('sheet').classList.toggle('tabs-up', on); lockT = Date.now() + 300; setTimeout(() => { at = $('scroll').scrollTop; }, 320); };
   $('scroll').addEventListener('scroll', () => {
     const sc = $('scroll'), y = sc.scrollTop, up = $('sheet').classList.contains('tabs-up');
-    if (y < 10) { if (up) $('sheet').classList.remove('tabs-up'); at = y; return; }
+    if (y < 10) { if (up) flip(false); at = y; return; }
+    if (Date.now() < lockT) return;
     if (Math.abs(y - at) < 8) return;
     // 접어서 목록이 다 들어가 버리면 다시 펼쳐지며 깜빡이므로, 충분히 길 때만 접음
-    if (y > at && !up && sc.scrollHeight - sc.clientHeight > 80) $('sheet').classList.add('tabs-up');
-    else if (y < at && up) $('sheet').classList.remove('tabs-up');
+    if (y > at && !up && sc.scrollHeight - sc.clientHeight > 80) flip(true);
+    else if (y < at && up && y < sc.scrollHeight - sc.clientHeight - 2) flip(false); // 맨 아래에서 튕기는 움직임으로는 안 폄
     at = y;
   }, { passive: true });
 })();
