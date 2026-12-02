@@ -1836,9 +1836,12 @@ function dirUrl(p, from, mode = '') { // mode: 이동 방법을 안 정했을 �
   const fromOk = from && hasPos(from) && hasPos(p);
   if (safeUrl(p.mapUrl) && !fromOk) return p.mapUrl;
   if (p.kid && hasPos(p)) return `https://map.kakao.com/link/${fromOk ? `from/${encodeURIComponent(from.name)},${from.lat},${from.lng}/` : ''}to/${encodeURIComponent(p.name)},${p.lat},${p.lng}`;
-  const dest = hasPos(p) ? `${p.lat},${p.lng}` : encodeURIComponent(p.place || p.name);
-  return `https://www.google.com/maps/dir/?api=1&destination=${dest}${p.gid ? '&destination_place_id=' + encodeURIComponent(p.gid) : ''}`
-    + (fromOk ? `&origin=${from.lat},${from.lng}${from.gid ? '&origin_place_id=' + encodeURIComponent(from.gid) : ''}` : '')
+  // 좌표를 넣으면 구글 지도가 '고정한 위치'로 보여 줌 → 장소 ID가 있으면 이름, 없으면 주소, 둘 다 없을 때만 좌표
+  // 주소는 진짜 주소처럼 보일 때만 (추천 관광지의 addr='마카오' 같은 도시 이름·블로그 링크는 빼고)
+  const adr = x => x.addr && !/^https?:/i.test(x.addr) && /[\d,]/.test(x.addr) ? x.addr : '';
+  const at = x => encodeURIComponent(x.gid ? x.name : adr(x) || (hasPos(x) ? `${x.lat},${x.lng}` : x.place || x.name));
+  return `https://www.google.com/maps/dir/?api=1&destination=${at(p)}${p.gid ? '&destination_place_id=' + encodeURIComponent(p.gid) : ''}`
+    + (fromOk ? `&origin=${at(from)}${from.gid ? '&origin_place_id=' + encodeURIComponent(from.gid) : ''}` : '')
     + ((TRAVEL[p.move] || mode) ? `&travelmode=${TRAVEL[p.move] || mode}` : '');
 }
 function viewUrl(p) {
