@@ -7,8 +7,8 @@ android {
         applicationId = "io.github.neultos.wetrip"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.1.4"
+        versionCode = 6
+        versionName = "0.1.5"
     }
     // 테스트 APK는 PC의 기본 디버그 키로 서명. 플레이스토어 출시용 키는 따로 만듦
     buildTypes { getByName("release") { isMinifyEnabled = false } }

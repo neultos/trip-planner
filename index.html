@@ -374,6 +374,10 @@
   dialog[open] { animation:up .28s cubic-bezier(.2,.8,.2,1); }
   @keyframes up { from { transform:translateY(60px); opacity:.3; } }
   dialog::backdrop { background:rgba(0,0,0,.4); }
+  #locBtn { position:fixed; right:14px; bottom:calc(var(--sheet) + 14px); z-index:590; width:44px; height:44px; border-radius:50%; background:#fff; color:#4b5563; box-shadow:0 2px 8px rgba(0,0,0,.18); display:grid; place-items:center; transition:bottom .25s cubic-bezier(.2,.8,.2,1); }
+  #locBtn svg { width:22px; height:22px; } #locBtn[aria-pressed="true"] { color:var(--accent); }
+  body.at-home #locBtn, body.touring #locBtn, html.full #locBtn { display:none; }
+  @media (min-width:820px) { #locBtn { bottom:120px; right:10px; } }
   #imgDlg { padding:0; margin:0; width:100vw; max-width:none; height:100dvh; max-height:none; border-radius:0; background:#000; overflow:auto; }
   #imgDlg img { display:block; width:100%; min-height:100%; object-fit:contain; }
   #imgDlg button { position:fixed; top:calc(12px + env(safe-area-inset-top)); right:12px; width:44px; height:44px; border-radius:50%; background:rgba(0,0,0,.5); color:#fff; font-size:20px; }
@@ -1175,6 +1179,7 @@
 </script>
 <div id="map" role="application" aria-label="일정 지도"></div>
 <div id="gmap" role="application" aria-label="일정 지도" hidden></div>
+<button id="locBtn" aria-label="내 위치 보기" aria-pressed="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8"/></svg></button>
 
 <section id="home" aria-label="내 여행">
   <div id="hHomeWrap">
@@ -2427,6 +2432,46 @@ function fit(list) {
   if (!list.length) return;
   map.fitBounds(list.map(P), { paddingTopLeft: [p.left, p.top], paddingBottomRight: [p.right, p.bottom], maxZoom: 15 });
 }
+
+/* ---------- 내 위치: 버튼을 누를 때만 켜고, 화면을 떠나면 끔. 이 폰 화면에만 그리고 저장·공유 안 함 ---------- */
+(() => {
+  let watch = null, on = false, last = null, center = false, g = null, l = null;
+  const btn = $('locBtn');
+  const draw = c => {
+    const pos = [c.latitude, c.longitude], r = Math.min(c.accuracy || 0, 2000); last = pos;
+    if (useGoogle()) {
+      if (!g) g = { acc: new google.maps.Circle({ map: gmap, clickable: false, fillColor: '#0b5cff', fillOpacity: .12, strokeOpacity: 0, zIndex: 1 }),
+        dot: new google.maps.Marker({ map: gmap, clickable: false, zIndex: 2000, title: '내 위치',
+          icon: { path: google.maps.SymbolPath.CIRCLE, scale: 8, fillColor: '#0b5cff', fillOpacity: 1, strokeColor: '#fff', strokeWeight: 3 } }) };
+      g.acc.setCenter(G(pos)); g.acc.setRadius(r); g.dot.setPosition(G(pos));
+    } else {
+      if (!l) l = { acc: L.circle(pos, { radius: r, stroke: false, fillColor: '#0b5cff', fillOpacity: .12, interactive: false }).addTo(map),
+        dot: L.circleMarker(pos, { radius: 8, color: '#fff', weight: 3, fillColor: '#0b5cff', fillOpacity: 1, interactive: false }).addTo(map) };
+      l.acc.setLatLng(pos).setRadius(r); l.dot.setLatLng(pos);
+    }
+    if (center) { center = false; goTo(); }
+  };
+  const goTo = () => {
+    if (!last) return;
+    if (useGoogle()) { if (gmap.getZoom() < 14) gmap.setZoom(15); gmap.panTo(G(last)); gmap.panBy(0, sheetPx() / 2); }
+    else map.setView(last, Math.max(map.getZoom(), 15));
+  };
+  const stopWatch = () => { if (watch != null) navigator.geolocation.clearWatch(watch); watch = null; };
+  const startWatch = () => {
+    stopWatch();
+    watch = navigator.geolocation.watchPosition(p => draw(p.coords), e => {
+      stopWatch(); on = false; btn.setAttribute('aria-pressed', 'false');
+      toast(e.code === 1 ? '위치 권한이 꺼져 있어요 · 브라우저(앱) 설정에서 위치를 허용해 주세요' : '내 위치를 찾지 못했어요 · 잠시 후 다시 눌러 주세요');
+    }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
+  };
+  btn.onclick = () => {
+    if (!navigator.geolocation) return toast('이 브라우저는 위치를 지원하지 않아요');
+    if (on && last) return goTo();
+    on = true; btn.setAttribute('aria-pressed', 'true'); center = true; startWatch();
+  };
+  // 배터리: 다른 앱으로 가거나 화면을 끄면 멈추고, 돌아오면 다시
+  document.addEventListener('visibilitychange', () => { if (!on) return; document.hidden ? stopWatch() : startWatch(); });
+})();
 
 /* ---------- 실제 도로 경로 (OSRM 무료 서버, 실패하면 직선) ---------- */
 const routeCache = new Map();

@@ -16,7 +16,9 @@ import android.widget.*;
 /** 위트립 웹앱을 그대로 띄우는 테스트용 껍데기. 화면은 전부 웹(GitHub Pages)에서 옴. */
 public final class MainActivity extends Activity {
     static final String HOME = "https://neultos.github.io/trip-planner/";
-    private static final int PICK_FILE = 41;
+    private static final int PICK_FILE = 41, ASK_LOCATION = 42;
+    private String geoOrigin;
+    private GeolocationPermissions.Callback geoCallback;
     private static final int SPLASH = 0xFF06162F; // 웹 스플래시 바탕(#06162F)
     private boolean lightBars;
     private WebView web;
@@ -71,6 +73,13 @@ public final class MainActivity extends Activity {
                 try { startActivityForResult(p.createIntent(), PICK_FILE); }
                 catch (ActivityNotFoundException e) { fileCallback = null; return false; }
                 return true;
+            }
+            // 지도 [내 위치]: 위트립 화면만 위치를 쓸 수 있고, 안드로이드 위치 권한을 먼저 받음
+            @Override public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback cb) {
+                if (!HOME.startsWith(origin)) { cb.invoke(origin, false, false); return; }
+                if (hasLocation()) { cb.invoke(origin, true, false); return; }
+                geoOrigin = origin; geoCallback = cb;
+                requestPermissions(new String[] { android.Manifest.permission.ACCESS_FINE_LOCATION, android.Manifest.permission.ACCESS_COARSE_LOCATION }, ASK_LOCATION);
             }
         });
         web.setDownloadListener((url, agent, disp, mime, len) -> openExternal(url));
@@ -211,6 +220,18 @@ public final class MainActivity extends Activity {
         if (req != PICK_FILE || fileCallback == null) return;
         fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(res, data));
         fileCallback = null;
+    }
+
+    private boolean hasLocation() {
+        return checkSelfPermission(android.Manifest.permission.ACCESS_FINE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            || checkSelfPermission(android.Manifest.permission.ACCESS_COARSE_LOCATION) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+    }
+
+    @Override public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        super.onRequestPermissionsResult(req, perms, res);
+        if (req != ASK_LOCATION || geoCallback == null) return;
+        geoCallback.invoke(geoOrigin, hasLocation(), false); // 거절하면 웹이 '위치 권한이 꺼져 있어요' 안내
+        geoCallback = null;
     }
 
     @Override protected void onSaveInstanceState(Bundle out) { web.saveState(out); super.onSaveInstanceState(out); }
