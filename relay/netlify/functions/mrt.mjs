@@ -6,7 +6,8 @@ export const config = { path: '/mrt/*' };
 
 export default async (req) => {
   const { FIXIE_URL, RELAY_TOKEN, MRT_API_BASE, MRT_API_KEY } = process.env;
-  if (!FIXIE_URL || !RELAY_TOKEN || !MRT_API_BASE || !MRT_API_KEY) return new Response('relay not configured', { status: 500 });
+  const missing = Object.entries({ FIXIE_URL, RELAY_TOKEN, MRT_API_BASE, MRT_API_KEY }).filter(([, v]) => !v).map(([k]) => k);
+  if (missing.length) return new Response(`relay not configured: ${missing.join(',')}`, { status: 500 });
   if (req.headers.get('x-relay-token') !== RELAY_TOKEN) return new Response('forbidden', { status: 403 });
 
   const url = new URL(req.url);
