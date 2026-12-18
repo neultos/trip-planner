@@ -1,0 +1,5 @@
+# Netlify hosts only the Myrealtrip relay in relay/ (the app itself is on GitHub Pages).
+[build]
+  base = "relay"
+  publish = "public"
+  functions = "netlify/functions"
