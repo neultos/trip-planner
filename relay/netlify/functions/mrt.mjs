@@ -1,20 +1,20 @@
 // Relay: Worker -> this function -> Fixie (fixed IPs) -> Myrealtrip partner API.
-// Env (set in Netlify UI, never in code): FIXIE_URL, RELAY_TOKEN, MRT_API_BASE.
+// Env (set in Netlify UI, never in code): FIXIE_URL, RELAY_TOKEN, MRT_API_BASE, MRT_API_KEY.
 import { fetch, ProxyAgent } from 'undici';
 
 export const config = { path: '/mrt/*' };
 
 export default async (req) => {
-  const { FIXIE_URL, RELAY_TOKEN, MRT_API_BASE } = process.env;
-  if (!FIXIE_URL || !RELAY_TOKEN || !MRT_API_BASE) return new Response('relay not configured', { status: 500 });
+  const { FIXIE_URL, RELAY_TOKEN, MRT_API_BASE, MRT_API_KEY } = process.env;
+  if (!FIXIE_URL || !RELAY_TOKEN || !MRT_API_BASE || !MRT_API_KEY) return new Response('relay not configured', { status: 500 });
   if (req.headers.get('x-relay-token') !== RELAY_TOKEN) return new Response('forbidden', { status: 403 });
 
   const url = new URL(req.url);
   const target = new URL(url.pathname.replace(/^\/mrt/, '') + url.search, MRT_API_BASE);
   if (target.origin !== new URL(MRT_API_BASE).origin) return new Response('bad path', { status: 400 });
 
-  const headers = {};
-  for (const k of ['authorization', 'content-type', 'accept']) {
+  const headers = { authorization: `Bearer ${MRT_API_KEY}` };
+  for (const k of ['content-type', 'accept']) {
     const v = req.headers.get(k);
     if (v) headers[k] = v;
   }

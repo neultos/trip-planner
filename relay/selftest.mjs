@@ -23,10 +23,11 @@ proxy.on('connect', (q, sock, head) => {
 await new Promise((r) => setTimeout(r, 100));
 process.env.FIXIE_URL = `http://127.0.0.1:${proxy.address().port}`;
 process.env.RELAY_TOKEN = 't';
+process.env.MRT_API_KEY = 'k';
 process.env.MRT_API_BASE = `http://127.0.0.1:${up.address().port}`;
 const { default: handler } = await import('./netlify/functions/mrt.mjs');
 
-const ok = await handler(new Request('http://x/mrt/v1/links?a=1', { headers: { 'x-relay-token': 't', authorization: 'Bearer k' } }));
+const ok = await handler(new Request('http://x/mrt/v1/links?a=1', { headers: { 'x-relay-token': 't', authorization: 'Bearer spoof' } }));
 const body = await ok.json();
 assert.equal(ok.status, 200);
 assert.deepEqual(body, { path: '/v1/links?a=1', auth: 'Bearer k' });
