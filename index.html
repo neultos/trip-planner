@@ -2478,6 +2478,17 @@ const routeCache = new Map();
 const walkLeg = (a, b) => b.move === '도보' || !b.move && hav(P(a), P(b)) < 2000; // 목록의 '걸어서 약 N분'과 같은 기준
 const rk = (a, b) => `${a.lat},${a.lng};${b.lat},${b.lng};${b.move === '항공'};${walkLeg(a, b)}`;
 const straight = (a, b) => [P(a), P(b)];
+// 구간 이동시간: 도로 경로(OSRM)에서 받은 시간. 지하철·버스 시간은 무료로 알 수 없어서 거리만
+// (구글 Routes API 대중교통 시간은 대표 결정으로 나중에: 키에 Routes API 켜야 함)
+const legTxt = new Map();
+const minText = s => { const m = Math.max(1, Math.round(s / 60)); return m < 60 ? `${m}분` : `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}`; };
+// x = { walk, s: 도로 초, m: 도로 미터, mv: 이동 수단 }
+const legText = x => x.walk ? `걸어서 약 ${minText(x.s)} · ${distText(x.m)}`
+  : [!x.mv || x.mv === '택시' ? `차로 약 ${minText(x.s)}` : x.mv, distText(x.m)].join(' · ');
+console.assert(legText({ walk: false, s: 600, m: 8100, mv: '' }) === '차로 약 10분 · 8.1km'
+  && legText({ walk: false, s: 600, m: 8100, mv: '지하철' }) === '지하철 · 8.1km', 'legText');
+const fillGaps = () => document.querySelectorAll('#stops .gap span[data-k]').forEach(s => { const t = legTxt.get(s.dataset.k); if (t) s.textContent = '↓ ' + t; });
+console.assert(minText(3000) === '50분' && minText(4800) === '1시간 20분' && minText(3600) === '1시간', 'minText');
 function hav(a, b) {
   const r = Math.PI / 180, dLa = (b[0] - a[0]) * r, dLo = (b[1] - a[1]) * r;
   const x = Math.sin(dLa / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin(dLo / 2) ** 2;
@@ -2493,7 +2504,10 @@ async function getRoute(a, b) {
       const ll = `${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson`;
       const r = await fetch(walkLeg(a, b) ? `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${ll}` : `https://router.project-osrm.org/route/v1/driving/${ll}`, { signal: AbortSignal.timeout(6000) });
       const j = await r.json();
-      if (j.code === 'Ok' && j.routes[0]) path = j.routes[0].geometry.coordinates.map(([x, y]) => [y, x]);
+      if (j.code === 'Ok' && j.routes[0]) {
+        path = j.routes[0].geometry.coordinates.map(([x, y]) => [y, x]);
+        legTxt.set(k, legText({ walk: walkLeg(a, b), s: j.routes[0].duration, m: j.routes[0].distance, mv: b.move }));
+      }
     } catch {}
   }
   routeCache.set(k, path);
@@ -2509,6 +2523,7 @@ async function fetchMissing(list) {
   const tok = tripId + cur;
   for (const [a, b] of miss) await getRoute(a, b); // 무료 서버라 한 번에 하나씩
   routing = false;
+  fillGaps();
   if (tok === tripId + cur && !anim) drawMap(false);
 }
 
@@ -2866,7 +2881,8 @@ function render() {
     if (num) { if (prev) { const m = hav(P(prev), P(p));
 
 
-      gap = `<li class="gap"><span>↓ 직선 ${distText(m)}${m < 2000 ? ` · 걸어서 약 ${Math.max(1, Math.round(m * 1.3 / 75))}분` : ''}</span><a class="gapgo" href="${esc(dirUrl(p, prev, m < 2000 ? 'walking' : ''))}" target="_blank" rel="noopener" aria-label="${esc(prev.name)}에서 ${esc(p.name)}까지 길찾기">🧭 길찾기</a></li>`; } prev = p; }
+      const lk = rk(prev, p), lt = legTxt.get(lk);
+      gap = `<li class="gap"><span data-k="${esc(lk)}">↓ ${lt ? esc(lt) : `직선 ${distText(m)}${m < 2000 ? ` · 걸어서 약 ${Math.max(1, Math.round(m * 1.3 / 75))}분` : ''}`}</span><a class="gapgo" href="${esc(dirUrl(p, prev, m < 2000 ? 'walking' : ''))}" target="_blank" rel="noopener" aria-label="${esc(prev.name)}에서 ${esc(p.name)}까지 길찾기">🧭 길찾기</a></li>`; } prev = p; }
     const vs = votesOf(p), mine = vs.includes(myId);
     const k = key(p), isSel = sel.has(k), open = !sel.size && openK === k;
     // 카드 틀은 같게: 제목 1줄 + 보조 1줄(시간은 있을 때만 맨 앞) + 메모(있으면 2줄까지, 전체는 눌러서 옆 패널)
@@ -3834,9 +3850,10 @@ async function loadPrice(el) {
   } catch { el.remove(); }
 }
 // 투어·입장권: 도시 이름으로 검색 연결
-// shortcut: 제휴 ID 없이 검색 링크만, 제휴 승인되면 링크에 ID를 붙임
+// 마이리얼트립은 우리 서버(/mrt)를 거쳐 제휴 마이링크로 이동 (실패하면 서버가 원래 검색 주소로 보냄)
+// shortcut: 클룩·KKday는 제휴 ID 없이 검색 링크만, 제휴 승인되면 링크에 ID를 붙임
 const TOUR_SITES = [
-  ['마이리얼트립', c => `https://www.myrealtrip.com/search?q=${c}`],
+  ['마이리얼트립', c => `${KAKAO_AUTH}/mrt?u=${encodeURIComponent(`https://www.myrealtrip.com/search?q=${c}`)}`],
   ['클룩', c => `https://www.klook.com/ko/search/?query=${c}`],
   ['KKday', c => `https://www.kkday.com/ko/product/productlist?keyword=${c}`],
 ];
