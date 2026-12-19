@@ -6,6 +6,7 @@
 //   KAKAO_CLIENT_SECRET  카카오 Client Secret (사용 안 하면 비워 둠)
 //   FIREBASE_SA          파이어베이스 서비스 계정 키 JSON 파일 내용 전체
 //   TP_TOKEN             Travelpayouts API 토큰 (항공권 참고 가격)
+//   RELAY_TOKEN          마이리얼트립 중계 서버(Netlify) 토큰 (마이링크 발급)
 
 const BACK = ['https://neultos.github.io/trip-planner/', 'http://localhost:5178/']; // 로그인 뒤 돌아갈 수 있는 주소만
 
@@ -17,6 +18,7 @@ export default {
       if (url.pathname === '/kakao/callback') return await callback(url, env);
       if (url.pathname === '/flights') return await flights(url, req, env);
       if (url.pathname === '/files') return await files(url, req, env);
+      if (url.pathname === '/mrt') return await mrt(url, env);
       return new Response('wetrip auth', { status: 200 });
     } catch (e) {
       console.log('auth error', e && e.stack || e);
@@ -199,4 +201,36 @@ async function calendar(q, h, env, iata) {
     if (!o || (same && !o.same) || (same === o.same && x.price < o.p)) days[d] = { p: x.price, same };
   }
   return new Response(JSON.stringify({ days }), { headers: h });
+}
+
+// /mrt?u=https://www.myrealtrip.com/search?q=도쿄 → 마이링크(myrealt.rip)로 이동. 만든 링크는 파이어베이스 mylinks에 저장해 재사용
+// 중계(Fixie 고정 IP)는 월 500회라 한 주소당 한 번만 발급. 실패하면 원래 주소로 보내 예약은 그대로 됨
+const RELAY = 'https://trip-planner-7nkw.netlify.app/mrt';
+async function mrt(url, env) {
+  const u = url.searchParams.get('u') || '';
+  let t;
+  try { t = new URL(u); } catch { return new Response('bad', { status: 400 }); }
+  // 도시 검색 주소만 받음: 아무 주소나 받으면 남이 발급 횟수를 써 버릴 수 있음
+  const q = t.searchParams.get('q') || '';
+  if (t.origin !== 'https://www.myrealtrip.com' || t.pathname !== '/search' || [...t.searchParams.keys()].join() !== 'q' || !q || q.length > 40) return new Response('bad', { status: 400 });
+  const target = t.href;
+  try {
+    const sa = JSON.parse(env.FIREBASE_SA), auth = { Authorization: 'Bearer ' + await gToken(sa) };
+    const id = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(target)))].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
+    const doc = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/default/documents/mylinks/${id}`;
+    const got = await fetch(doc + '?mask.fieldPaths=link', { headers: auth });
+    let link = got.ok ? (await got.json()).fields?.link?.stringValue : '';
+    if (!link && env.RELAY_TOKEN) {
+      const r = await fetch(RELAY + '/v1/mylink', { method: 'POST', headers: { 'x-relay-token': env.RELAY_TOKEN, 'content-type': 'application/json' }, body: JSON.stringify({ targetUrl: target }) });
+      const m = r.ok ? (await r.json()).data?.mylink || '' : '';
+      if (!m) console.log('mylink fail', r.status);
+      if (/^https:\/\/myrealt\.rip\//.test(m)) {
+        link = m;
+        await fetch(doc, { method: 'PATCH', headers: { ...auth, 'Content-Type': 'application/json' },
+          body: JSON.stringify({ fields: { u: { stringValue: target }, link: { stringValue: m }, at: { timestampValue: new Date().toISOString() } } }) });
+      }
+    }
+    if (link) return Response.redirect(link, 302);
+  } catch (e) { console.log('mrt error', e && e.stack || e); }
+  return Response.redirect(target, 302);
 }
