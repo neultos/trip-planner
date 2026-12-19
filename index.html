@@ -3206,7 +3206,7 @@ function renderPane() {
   if (view === 'money') $('pane').innerHTML = moneyHtml();
   if (view === 'book') { // 같은 내용이면 다시 안 그림 (숙소 목록 깜빡임 방지)
     const sig = JSON.stringify([tripId, trip.start, trip.days.length, trip.cities, trip.flights, trip.members.length, trip.days.map((_, i) => dayItems(i).some(p => p.type === '숙소'))]);
-    if (sig !== bookSig || !$('pane').querySelector('.bookpane')) { bookSig = sig; $('pane').innerHTML = bookPaneHtml(); $('pane').querySelectorAll('.hlist').forEach(loadHotels); $('pane').querySelectorAll('.fprice').forEach(loadPrice); }
+    if (sig !== bookSig || !$('pane').querySelector('.bookpane')) { bookSig = sig; $('pane').innerHTML = bookPaneHtml(); $('pane').querySelectorAll('.hlist:not(.tlist)').forEach(loadHotels); $('pane').querySelectorAll('.tlist').forEach(loadTours); $('pane').querySelectorAll('.fprice').forEach(loadPrice); }
   } else bookSig = '';
   if (view === 'pack') { // 친구 수정으로 다시 그려도 입력 중인 글자는 유지
     const typed = $('packIn')?.value || '', focused = document.activeElement?.id === 'packIn';
@@ -3869,8 +3869,22 @@ function bookPaneHtml() {
   if (!cities.length) cities.push(countryOf(trip.country)?.city || trip.title);
   return `<div class="bookpane">${todo.length ? `<div class="btodo"><b>지금 챙길 것</b>${todo.map(t => `<p>${esc(t)}</p>`).join('')}</div>` : '<div class="btodo ok"><span class="ck">✓</span><span><b>항공편·숙소가 일정에 담겨 있어요</b><small>실제 예약 완료 여부는 예약처에서 확인해 주세요.</small></span></div>'}`
     + bookHtml()
-    + cities.map(c => `<h4>🎟️ ${esc(c)} 투어·입장권<small>가이드 투어, 입장권, 교통패스</small></h4>` + bookTiles(TOUR_SITES.map(([n, u]) => [n, u(encodeURIComponent(c))]))).join('')
+    + cities.map(c => `<h4>🎟️ ${esc(c)} 투어·입장권<small>가이드 투어, 입장권, 교통패스</small></h4><ul class="hlist tlist" data-city="${esc(c)}"></ul>` + bookTiles(TOUR_SITES.map(([n, u]) => [n, u(encodeURIComponent(c))]))).join('')
     + '<p class="note">예약은 각 사이트에서 해요. 예약하고 나면 확인 메일을 <b>예약 서류함</b>에 올려 두면 같이 가는 사람도 볼 수 있어요.</p></div>';
+}
+// 마이리얼트립 인기 투어·티켓 (우리 서버가 도시마다 7일에 한 번 받아 둔 것). 누르면 제휴 마이링크로 이동
+const tourCache = new Map();
+async function loadTours(ul) {
+  const city = ul.dataset.city;
+  try {
+    if (!tourCache.has(city)) tourCache.set(city, fetch(`${KAKAO_AUTH}/tours?city=${encodeURIComponent(city)}`, { signal: AbortSignal.timeout(10000) })
+      .then(r => r.ok ? r.json() : Promise.reject(r.status)).catch(e => { tourCache.delete(city); throw e; }));
+    const list = (await tourCache.get(city)).items || [];
+    if (!list.length) return ul.remove();
+    ul.innerHTML = list.map(x => `<li><span class="hph">${x.img ? `<img src="${esc(x.img)}" alt="" loading="lazy">` : ''}</span><div class="t"><b>${esc(x.name)}</b>
+      <small>${x.score ? `<span class="st">★</span> ${x.score.toFixed(1)} (${x.count.toLocaleString()}) · ` : ''}${esc(x.cat)}</small><small>${x.price ? `${x.price.toLocaleString('ko-KR')}원부터` : ''}</small>
+      <div class="bs"><a href="${esc(`${KAKAO_AUTH}/mrt?u=${encodeURIComponent(x.url)}`)}" target="_blank" rel="noopener">마이리얼트립에서 보기 ↗</a></div></div></li>`).join('');
+  } catch (e) { console.warn('tours', e); ul.remove(); }
 }
 // 도시 숙소 목록: 구글 장소 검색(숙박 시설)으로 받아 평점·리뷰 수 순. 가격은 아직 없음 → 부킹닷컴에서 그 숙소로 검색
 // shortcut: 가격은 제휴 API(아고다·부킹 등) 승인 뒤에 붙일 수 있음
