@@ -19,6 +19,7 @@ export default {
       if (url.pathname === '/flights') return await flights(url, req, env);
       if (url.pathname === '/files') return await files(url, req, env);
       if (url.pathname === '/mrt') return await mrt(url, env);
+      if (url.pathname === '/tours') return await tours(url, req, env);
       return new Response('wetrip auth', { status: 200 });
     } catch (e) {
       console.log('auth error', e && e.stack || e);
@@ -210,9 +211,11 @@ async function mrt(url, env) {
   const u = url.searchParams.get('u') || '';
   let t;
   try { t = new URL(u); } catch { return new Response('bad', { status: 400 }); }
-  // 도시 검색 주소만 받음: 아무 주소나 받으면 남이 발급 횟수를 써 버릴 수 있음
+  // 도시 검색 주소와 투어 상품 주소만 받음: 아무 주소나 받으면 남이 발급 횟수를 써 버릴 수 있음
   const q = t.searchParams.get('q') || '';
-  if (t.origin !== 'https://www.myrealtrip.com' || t.pathname !== '/search' || [...t.searchParams.keys()].join() !== 'q' || !q || q.length > 40) return new Response('bad', { status: 400 });
+  const search = t.origin === 'https://www.myrealtrip.com' && t.pathname === '/search' && [...t.searchParams.keys()].join() === 'q' && q && q.length <= 40;
+  const product = t.origin === 'https://experiences.myrealtrip.com' && /^\/products\/\d{1,12}$/.test(t.pathname) && !t.search;
+  if (!search && !product) return new Response('bad', { status: 400 });
   const target = t.href;
   try {
     const sa = JSON.parse(env.FIREBASE_SA), auth = { Authorization: 'Bearer ' + await gToken(sa) };
@@ -233,4 +236,36 @@ async function mrt(url, env) {
     if (link) return Response.redirect(link, 302);
   } catch (e) { console.log('mrt error', e && e.stack || e); }
   return Response.redirect(target, 302);
+}
+
+// /tours?city=도쿄 → 마이리얼트립 인기 투어·티켓 6개. 도시마다 7일에 한 번만 새로 받아 파이어베이스 tours에 저장
+// 새로 받기가 실패하면 저장해 둔 옛 목록을 그대로 줌
+async function tours(url, req, env) {
+  const o = req.headers.get('Origin') || '';
+  const h = { 'Access-Control-Allow-Origin': ALLOW.includes(o) ? o : ALLOW[0], 'Content-Type': 'application/json', Vary: 'Origin' };
+  const city = (url.searchParams.get('city') || '').trim();
+  // shortcut: 아무 도시 이름이나 받음(발급 횟수 낭비 가능), 남용이 보이면 도시 목록으로 제한
+  if (!city || city.length > 20 || /[<>"]/.test(city)) return new Response('{"items":[]}', { status: 400, headers: h });
+  const sa = JSON.parse(env.FIREBASE_SA), auth = { Authorization: 'Bearer ' + await gToken(sa) };
+  const id = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(city)))].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
+  const doc = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/default/documents/tours/${id}`;
+  const got = await fetch(doc + '?mask.fieldPaths=items&mask.fieldPaths=at', { headers: auth });
+  const f = got.ok ? (await got.json()).fields || {} : {};
+  const old = f.items?.stringValue || '', fresh = Date.now() - Date.parse(f.at?.timestampValue || 0) < 7 * 864e5;
+  if (old && fresh) return new Response(old, { headers: { ...h, 'Cache-Control': 'public, max-age=3600' } });
+  try {
+    const r = await fetch(RELAY + '/v1/products/tna/search', { method: 'POST', headers: { 'x-relay-token': env.RELAY_TOKEN, 'content-type': 'application/json' },
+      body: JSON.stringify({ keyword: city, sort: 'selling_count_desc', page: 1, size: 6 }) });
+    if (!r.ok) throw new Error('tna ' + r.status);
+    const items = ((await r.json()).data?.items || []).filter(x => /^https:\/\/experiences\.myrealtrip\.com\/products\/\d+$/.test(x.productUrl || '')).map(x => ({
+      name: x.itemName, cat: x.category || '', price: x.salePrice || 0, score: x.reviewScore || 0, count: x.reviewCount || 0,
+      img: /^https:\/\//.test(x.imageUrl || '') ? x.imageUrl : '', url: x.productUrl }));
+    const body = JSON.stringify({ items });
+    await fetch(doc, { method: 'PATCH', headers: { ...auth, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ fields: { city: { stringValue: city }, items: { stringValue: body }, at: { timestampValue: new Date().toISOString() } } }) });
+    return new Response(body, { headers: { ...h, 'Cache-Control': 'public, max-age=3600' } });
+  } catch (e) {
+    console.log('tours fail', e && e.message || e);
+    return new Response(old || '{"items":[]}', { headers: h });
+  }
 }
