@@ -2432,13 +2432,12 @@ function loadGoogle() {
 function mLine(pts, o) {
   if (pts.length < 2) return;
   if (useGoogle()) {
-    if (o.casing) gshapes.push(new google.maps.Polyline({ map: gmap, path: pts.map(G), strokeColor: '#fff', strokeWeight: (o.weight || 4) + 4, strokeOpacity: 1, zIndex: 1, clickable: false }));
+    if (o.casing) gshapes.push(new google.maps.Polyline({ map: gmap, path: pts.map(G), strokeColor: '#fff', strokeWeight: (o.weight || 4) + 2, strokeOpacity: 1, zIndex: 1, clickable: false }));
     gshapes.push(new google.maps.Polyline({ map: gmap, path: pts.map(G), strokeColor: o.color, strokeWeight: o.weight || 4, zIndex: 2, clickable: false,
       strokeOpacity: o.dash ? 0 : (o.opacity ?? .9),
-      icons: o.dash ? [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: .9, strokeColor: o.color, scale: 3 }, offset: '0', repeat: '12px' }]
-        : o.casing ? [{ icon: { path: google.maps.SymbolPath.FORWARD_OPEN_ARROW, scale: 1.8, strokeColor: '#fff', strokeWeight: 2 }, offset: '50%', repeat: '140px' }] : null }));
+      icons: o.dash ? [{ icon: { path: 'M 0,-1 0,1', strokeOpacity: .9, strokeColor: o.color, scale: 3 }, offset: '0', repeat: '12px' }] : null })); // 방향 화살표는 지저분해서 뺌(순서는 핀 번호로)
   } else {
-    if (o.casing) L.polyline(pts, { color: '#fff', weight: (o.weight || 4) + 4, opacity: 1, lineCap: 'round' }).addTo(layer);
+    if (o.casing) L.polyline(pts, { color: '#fff', weight: (o.weight || 4) + 2, opacity: 1, lineCap: 'round' }).addTo(layer);
     L.polyline(pts, { color: o.color, weight: o.weight || 4, opacity: o.opacity ?? .9, dashArray: o.dash ? '2 9' : null, lineCap: 'round' }).addTo(layer);
   }
 }
@@ -2585,7 +2584,7 @@ function drawMap(fitIt = true) {
   const list = routeItems(cur), c = color(cur);
   for (let i = 1; i < list.length; i++) {
     const path = routeCache.get(rk(list[i - 1], list[i])) || straight(list[i - 1], list[i]);
-    mLine(path, { color: c, weight: 5, opacity: 1, casing: true });
+    mLine(path, { color: c, weight: 3.5, opacity: .75, casing: true });
   }
   const max = list.length <= 12 ? 12 : 7, nm = p => p.name.length > max ? p.name.slice(0, max - 1) + '…' : p.name; // 이름표는 항상 (핀이 많으면 짧게)
   list.forEach((p, i) => mPin(p, i + 1, c, nm(p), () => pinTap(p)));
