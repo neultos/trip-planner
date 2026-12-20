@@ -1159,6 +1159,9 @@
   .tour-price { margin-top:2px; font-size:19px; line-height:26px; font-weight:800; letter-spacing:-.035em; font-variant-numeric:tabular-nums; }
   .tour-price small { margin-left:2px; font-size:12.5px; font-weight:500; }
   .tour-link { margin-top:2px; font-size:12px; font-weight:600; opacity:.9; }
+  #linkBar { position:fixed; top:0; left:0; right:0; height:3px; z-index:9999; pointer-events:none; background:linear-gradient(90deg,transparent,var(--accent),transparent) 0 0/50% 100% no-repeat; animation:linkBar 1s linear infinite; }
+  @keyframes linkBar { from { background-position:-100% 0; } to { background-position:200% 0; } }
+  a.busy { opacity:.6; pointer-events:none; }
   /* 다른 사이트 링크는 조용하게 */
   .bookpane .more { margin:16px 0 0; }
   .bookpane .m-tiles.pt { margin-top:8px; }
@@ -2402,14 +2405,13 @@ const P = p => [p.lat, p.lng];
 const G = ([a, b]) => ({ lat: a, lng: b });
 // 바탕 지도는 연하게, 가게·정류장 아이콘은 숨겨서 우리 핀과 동선이 먼저 보이게 (스타일은 무료)
 const MAP_STYLE = [
-  { featureType: 'poi', elementType: 'labels', stylers: [{ visibility: 'off' }] },
-  { featureType: 'poi.business', stylers: [{ visibility: 'off' }] },
+  { featureType: 'poi.business', stylers: [{ visibility: 'off' }] }, // 가게만 숨기고 관광지·공원·역 이름은 둠 (없으면 어딘지 모름)
   { featureType: 'transit', elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
   { featureType: 'road', elementType: 'labels.icon', stylers: [{ visibility: 'off' }] },
   { featureType: 'landscape', stylers: [{ saturation: -70 }, { lightness: 25 }] },
   { featureType: 'road', stylers: [{ saturation: -90 }, { lightness: 15 }] },
   { featureType: 'water', elementType: 'geometry', stylers: [{ color: '#d4e6f5' }] },
-  { elementType: 'labels.text.fill', stylers: [{ color: '#8b929c' }] },
+  { elementType: 'labels.text.fill', stylers: [{ color: '#5f6670' }] },
 ];
 function loadGoogle() {
   if (!GOOGLE_KEY || loadGoogle.started) return;
@@ -2585,7 +2587,7 @@ function drawMap(fitIt = true) {
     const path = routeCache.get(rk(list[i - 1], list[i])) || straight(list[i - 1], list[i]);
     mLine(path, { color: c, weight: 5, opacity: 1, casing: true });
   }
-  const nm = p => list.length <= 12 ? (p.name.length > 12 ? p.name.slice(0, 11) + '…' : p.name) : ''; // 핀이 많으면 이름표가 겹쳐서 뺌
+  const max = list.length <= 12 ? 12 : 7, nm = p => p.name.length > max ? p.name.slice(0, max - 1) + '…' : p.name; // 이름표는 항상 (핀이 많으면 짧게)
   list.forEach((p, i) => mPin(p, i + 1, c, nm(p), () => pinTap(p)));
   if (fk) markPin(fk);
   dayItems(cur).filter(p => p.cand && hasPos(p)).forEach(p => mPin(p, '?', '#9aa1ab', '', () => pinTap(p)));
@@ -3709,6 +3711,14 @@ async function loadTours(ul) {
       ${x.price ? `<strong class="tour-price">${x.price.toLocaleString('ko-KR')}원<small>부터</small></strong>` : ''}<span class="tour-link">마이리얼트립에서 보기 ↗</span></span></a></li>`).join('');
   } catch (e) { console.warn('tours', e); ul.remove(); }
 }
+// 마이리얼트립 링크는 첫 클릭 때 서버가 짧은 링크를 만드느라 몇 초 걸림 → 누른 걸 바로 보여 주고 두 번 눌리지 않게
+document.addEventListener('click', e => {
+  const a = e.target.closest(`a[href^="${KAKAO_AUTH}/mrt?"]`); if (!a) return;
+  a.classList.add('busy'); toast('마이리얼트립 여는 중…');
+  const bar = document.body.appendChild(Object.assign(document.createElement('div'), { id: 'linkBar' }));
+  const done = () => { a.classList.remove('busy'); bar.remove(); removeEventListener('visibilitychange', done); };
+  setTimeout(done, 5000); addEventListener('visibilitychange', done);
+});
 // 도시 숙소 목록: 구글 장소 검색(숙박 시설)으로 받아 평점·리뷰 수 순. 가격은 아직 없음 → 부킹닷컴에서 그 숙소로 검색
 // shortcut: 가격은 제휴 API(아고다·부킹 등) 승인 뒤에 붙일 수 있음
 const hotelCache = new Map(), hotelFound = {};
