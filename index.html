@@ -3613,7 +3613,7 @@ function bookHtml(only = null) {
   if (only == null || only < 0) { // 등록한 항공편 기준, 없으면 인천(국내는 김포) → 나라 대표 공항 또는 도시 공항
     const fs = [...trip.flights].sort((a, b) => (a.dep || '').localeCompare(b.dep || '')), f0 = fs[0];
     const from = f0?.from || (kr ? 'GMP' : 'ICN');
-    const to = f0?.to || (kr ? trip.cities.map(c => c && findAirports(c)[0]?.code).find(c => c && c !== 'GMP' && c !== 'ICN') : mainAirport(trip.country)?.code);
+    const to = f0?.to || trip.cities.map(c => c && findAirports(c)[0]?.code).find(c => c && c !== 'GMP' && c !== 'ICN') || (kr ? '' : mainAirport(trip.country)?.code); // 도시 공항 먼저(오사카 → KIX)
     const a = f0?.dep?.slice(0, 10) || trip.start, b = trip.days.length > 1 ? (fs.length > 1 && fs.at(-1).dep?.slice(0, 10)) || trip.end : '';
     h += to ? `<h4 class="bh">${SVG(IC.plane)}항공권</h4>`
       + `<div class="fsum fr"><div class="froute"><div class="fport"><b>${esc(from)}</b><small>${esc(airportOf(from)?.city || '')}</small></div><span class="fpath" aria-hidden="true">${SVG(IC.plane)}</span><div class="fport"><b>${esc(to)}</b><small>${esc(airportOf(to)?.city || '')}</small></div></div>
@@ -3621,7 +3621,7 @@ function bookHtml(only = null) {
         <a class="fs-go" href="${esc(FLY_SITES[0][1](from, to, a, b, n, kr))}" target="_blank" rel="noopener">항공권 비교하기 ↗</a></div>`
       + `<div class="fprice" data-q="${esc(new URLSearchParams({ from, to, a, ...(b ? { b } : {}) }))}"><small>참고 가격 찾는 중…</small></div>`
       + '<p class="more">다른 사이트에서 비교하기</p>' + bookTiles(FLY_SITES.slice(1).map(([s, u]) => [s, u(from, to, a, b, n, kr)]))
-      : `<h4 class="bh">${SVG(IC.plane)}항공권<small>도착 공항을 모르겠어요. 일차 도시를 넣거나 항공편을 추가해 주세요.</small></h4>`;
+      : `<h4 class="bh">${SVG(IC.plane)}항공권<small>도착 공항을 모르겠어요. 항공편을 추가해 주세요.</small></h4>`;
   }
   if (only == null || only >= 0) {
     const list = stays().filter(g => only == null || (only >= g.i && only <= g.j));
@@ -4459,6 +4459,7 @@ $('nwNext').onclick = async () => {
   const title = $('nwTitle').value.trim().slice(0, 40) || '나의 여행', note = $('nwNote').value.trim().slice(0, 30);
   if (!me() && !(await editProfile(true))) return toast('프로필을 만들어야 여행을 만들 수 있어요');
   const t = blank(); t.title = title; t.country = country; t.abroad = !!country && country !== '대한민국'; t.note = note; setDates(t, start, end);
+  if (nw.city) t.cities = t.days.map(() => nw.city); // 고른 도시 = 숙소·항공권 검색 기준 (일차별 도시 칸은 없앰)
   $('nwNext').disabled = true;
   try { const id = await createTrip(t); closeNew(); go('t=' + id); toast('새 여행을 만들었어요'); }
   catch { toast('만들지 못했어요. 인터넷 연결을 확인해 주세요'); }
