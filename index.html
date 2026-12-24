@@ -126,7 +126,7 @@
   .cmemo span { min-width:0; white-space:pre-wrap; word-break:break-word; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; } /* 메모 2줄까지, 전체는 눌러서 옆 패널 */
   .row1 .t { flex:1; min-width:0; }
   .l1 { display:flex; align-items:center; gap:6px; min-width:0; }
-  .l1 b { min-width:0; font-size:15px; line-height:21px; font-weight:600; letter-spacing:-.01em; color:#111827; overflow-wrap:anywhere; } /* 긴 장소 이름도 줄바꿈해서 전부 */
+  .l1 b { min-width:0; font-size:15px; line-height:21px; font-weight:600; letter-spacing:-.01em; color:#111827; overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; } /* 긴 이름은 2줄까지 */
   .row1 small { display:flex !important; align-items:center; gap:6px; margin-top:4px !important; line-height:18px; font-size:12.5px !important; }
   .row1 small > span:not(.stack) { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .pill svg, .book-row svg, .vote svg { width:100%; height:100%; stroke-width:2; }
@@ -1298,7 +1298,7 @@
 <section id="sheet" aria-label="일정">
   <div id="grip" role="button" aria-label="일정 목록 펼치기/접기" tabindex="0"></div>
   <nav id="tabs" aria-label="보기 선택">
-    <button data-v="plan" aria-pressed="true">일정</button><button data-v="book" aria-pressed="false">예약</button><button data-v="money" aria-pressed="false">가계부</button><button data-v="pack" aria-pressed="false">준비물</button>
+    <button data-v="plan" aria-pressed="true">일정</button><button data-v="money" aria-pressed="false">가계부</button><button data-v="pack" aria-pressed="false">준비물</button>
   </nav>
   <div id="pane" hidden></div>
   <nav id="days" aria-label="일차 선택"></nav>
@@ -2586,7 +2586,8 @@ function drawMap(fitIt = true) {
     const path = routeCache.get(rk(list[i - 1], list[i])) || straight(list[i - 1], list[i]);
     mLine(path, { color: c, weight: 3.5, opacity: .75, casing: true });
   }
-  list.forEach((p, i) => mPin(p, i + 1, c, p.name, () => pinTap(p))); // 이름표는 항상, 길어도 전부
+  const nm = p => { const s = p.name.replace(/\s*[([（].*?[)\]）]/g, '').trim() || p.name; return s.length > 14 ? s.slice(0, 13) + '…' : s; }; // 괄호 설명 빼고 14자까지
+  list.forEach((p, i) => mPin(p, i + 1, c, nm(p), () => pinTap(p)));
   if (fk) markPin(fk);
   dayItems(cur).filter(p => p.cand && hasPos(p)).forEach(p => mPin(p, '?', '#9aa1ab', '', () => pinTap(p)));
   const keep = new Set(gshapes); old.forEach(s => keep.has(s) || s.setMap(null)); gold = null; // 새것을 다 그린 뒤에 예전 것을 지움 (선도 빈틈 없이)
