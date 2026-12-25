@@ -7,6 +7,7 @@
 //   FIREBASE_SA          파이어베이스 서비스 계정 키 JSON 파일 내용 전체
 //   TP_TOKEN             Travelpayouts API 토큰 (항공권 참고 가격)
 //   RELAY_TOKEN          마이리얼트립 중계 서버(Netlify) 토큰 (마이링크 발급)
+//   OPENAI_API_KEY       OpenAI API 키 (AI 일정 짜기, 없으면 /plan 꺼짐)
 
 const BACK = ['https://neultos.github.io/trip-planner/', 'http://localhost:5178/']; // 로그인 뒤 돌아갈 수 있는 주소만
 
@@ -20,6 +21,7 @@ export default {
       if (url.pathname === '/files') return await files(url, req, env);
       if (url.pathname === '/mrt') return await mrt(url, env);
       if (url.pathname === '/tours') return await tours(url, req, env);
+      if (url.pathname === '/plan') return await plan(req, env);
       return new Response('wetrip auth', { status: 200 });
     } catch (e) {
       console.log('auth error', e && e.stack || e);
@@ -268,4 +270,45 @@ async function tours(url, req, env) {
     console.log('tours fail', e && e.message || e);
     return new Response(old || '{"items":[]}', { headers: h });
   }
+}
+
+// /plan (POST {city, country, days, start, note}) → OpenAI가 짠 날짜별 장소 {days:[[{name, query, time, type, memo}]]}
+// 크레딧 보호: 하루 전체 PLAN_DAILY_MAX번(기본 100)까지, 파이어베이스 aiplan/날짜 에 횟수 저장
+export const planInput = b => {
+  const city = String(b.city || '').trim().slice(0, 30), country = String(b.country || '').trim().slice(0, 30);
+  const days = Math.min(Math.max(parseInt(b.days) || 0, 1), 10), note = String(b.note || '').trim().slice(0, 200);
+  const start = /^\d{4}-\d{2}-\d{2}$/.test(b.start || '') ? b.start : '';
+  if (!city && !country || /[<>]/.test(city + country)) return null;
+  return { city, country, days, start, note };
+};
+export const planOutput = (j, days) => (Array.isArray(j?.days) ? j.days : []).slice(0, days).map(d => (Array.isArray(d?.places) ? d.places : []).slice(0, 7)
+  .filter(x => x && typeof x.name === 'string' && x.name.trim()).map(x => ({
+    name: x.name.trim().slice(0, 60), query: String(x.query || x.name).slice(0, 80), memo: String(x.memo || '').slice(0, 120),
+    time: /^([01]\d|2[0-3]):[0-5]\d$/.test(x.time || '') ? x.time : '', type: ['명소', '식당', '카페', '쇼핑', '숙소', '기타'].includes(x.type) ? x.type : '명소' })));
+async function plan(req, env) {
+  const o = req.headers.get('Origin') || '';
+  const h = { 'Access-Control-Allow-Origin': ALLOW.includes(o) ? o : ALLOW[0], 'Access-Control-Allow-Methods': 'POST, OPTIONS', 'Access-Control-Allow-Headers': 'Content-Type', 'Content-Type': 'application/json', Vary: 'Origin' };
+  if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: h });
+  if (req.method !== 'POST' || !ALLOW.includes(o)) return new Response('{"error":"bad"}', { status: 405, headers: h });
+  if (!env.OPENAI_API_KEY) return new Response('{"error":"off"}', { status: 503, headers: h });
+  const inp = planInput(await req.json().catch(() => ({})));
+  if (!inp) return new Response('{"error":"bad"}', { status: 400, headers: h });
+  const sa = JSON.parse(env.FIREBASE_SA), auth = { Authorization: 'Bearer ' + await gToken(sa) };
+  const doc = `https://firestore.googleapis.com/v1/projects/${sa.project_id}/databases/default/documents/aiplan/${new Date().toISOString().slice(0, 10)}`;
+  const got = await fetch(doc, { headers: auth }), n = got.ok ? +((await got.json()).fields?.n?.integerValue || 0) : 0;
+  // shortcut: 읽고 쓰기 사이 경쟁은 막지 않음(몇 번 넘칠 수 있음), 많이 쓰이면 트랜잭션으로
+  if (n >= (+env.PLAN_DAILY_MAX || 100)) return new Response('{"error":"limit"}', { status: 429, headers: h });
+  await fetch(doc, { method: 'PATCH', headers: { ...auth, 'Content-Type': 'application/json' }, body: JSON.stringify({ fields: { n: { integerValue: String(n + 1) } } }) });
+  const where = [inp.city, inp.country].filter(Boolean).join(', ');
+  const r = await fetch('https://api.openai.com/v1/chat/completions', { method: 'POST',
+    headers: { Authorization: 'Bearer ' + env.OPENAI_API_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ model: env.OPENAI_MODEL || 'gpt-4o-mini', temperature: 0.7, max_tokens: 3000, response_format: { type: 'json_object' },
+      messages: [{ role: 'system', content: '너는 한국인 여행자를 위한 여행 일정 전문가야. 실제로 있는 유명하고 평이 좋은 장소만 고르고, 하루 동선이 가깝게 이어지도록 순서를 정해. 하루 4~6곳(식사 포함). JSON으로만 답해: {"days":[{"places":[{"name":"한국어 장소 이름","query":"지도 검색용 현지어/영어 정식 이름","time":"HH:MM","type":"명소|식당|카페|쇼핑|기타","memo":"한 줄 팁"}]}]}' },
+        { role: 'user', content: `여행지: ${where}
+일수: ${inp.days}일${inp.start ? `
+시작일: ${inp.start}` : ''}${inp.note ? `
+요청: ${inp.note}` : ''}` }] }) });
+  if (!r.ok) { console.log('plan openai', r.status, (await r.text()).slice(0, 300)); return new Response('{"error":"ai"}', { status: 502, headers: h }); }
+  const j = JSON.parse((await r.json()).choices?.[0]?.message?.content || '{}');
+  return new Response(JSON.stringify({ days: planOutput(j, inp.days) }), { headers: h });
 }

@@ -412,7 +412,10 @@
 
   /* 일정 추가 선택 */
   .pick button { display:flex; gap:14px; align-items:center; width:100%; padding:16px; border-radius:16px; background:var(--bg2); margin-bottom:10px; text-align:left; }
-  .pick .ic { font-size:28px; width:40px; text-align:center; }
+  .pick .ic { font-size:28px; width:40px; text-align:center; color:var(--accent); }
+  .pick .ic svg { width:26px; height:26px; }
+  #aiDlg label span { display:block; font-size:13px; margin-bottom:6px; color:var(--muted); }
+  #aiNote { width:100%; box-sizing:border-box; resize:vertical; font:inherit; padding:10px 12px; border-radius:12px; border:1px solid var(--line, #e5e7eb); background:var(--bg); color:var(--fg); }
   .pick b { display:block; font-size:16px; }
   .pick small { color:var(--muted); font-size:13px; }
 
@@ -1461,12 +1464,23 @@
   <form method="dialog">
     <h3 id="addHead">일정 추가</h3>
     <div class="pick">
-      <button type="button" data-add="place"><span class="ic">📍</span><span><b>장소 검색해서 추가</b><small>식당·숙소·명소·카페를 지도에서 찾아요</small></span></button>
-      <button type="button" data-add="flight"><span class="ic">✈️</span><span><b>항공편 추가</b><small>편명, 출발·도착 공항과 시간을 적어요</small></span></button>
-      <button type="button" data-add="book"><span class="ic">🏨</span><span><b>숙소·항공권 찾기</b><small>부킹닷컴·트립닷컴·스카이스캐너 등에서 날짜 넣어 비교</small></span></button>
-      <button type="button" data-add="memo"><span class="ic">✏️</span><span><b>직접 입력</b><small>이동·휴식·메모처럼 검색 없이 적어요</small></span></button>
+      <button type="button" data-add="ai"><span class="ic" data-ic="spark"></span><span><b>AI로 일정 짜기</b><small>비어 있는 날을 AI가 명소·맛집 동선으로 채워요</small></span></button>
+      <button type="button" data-add="place"><span class="ic" data-ic="pin"></span><span><b>장소 검색해서 추가</b><small>식당·숙소·명소·카페를 지도에서 찾아요</small></span></button>
+      <button type="button" data-add="flight"><span class="ic" data-ic="plane"></span><span><b>항공편 추가</b><small>편명, 출발·도착 공항과 시간을 적어요</small></span></button>
+      <button type="button" data-add="book"><span class="ic" data-ic="bed"></span><span><b>숙소·항공권 찾기</b><small>부킹닷컴·트립닷컴·스카이스캐너 등에서 날짜 넣어 비교</small></span></button>
+      <button type="button" data-add="memo"><span class="ic" data-ic="pencil"></span><span><b>직접 입력</b><small>이동·휴식·메모처럼 검색 없이 적어요</small></span></button>
     </div>
     <div class="row"><button class="btn" value="cancel">취소</button></div>
+  </form>
+</dialog>
+
+<!-- AI 일정 짜기 -->
+<dialog id="aiDlg">
+  <form method="dialog">
+    <h3>AI로 일정 짜기</h3>
+    <p class="note" id="aiInfo"></p>
+    <label class="fld"><span>원하는 스타일 (선택)</span><textarea id="aiNote" rows="3" maxlength="200" placeholder="예) 맛집 위주, 아이와 함께, 쇼핑 많이, 느긋하게"></textarea></label>
+    <div class="row"><button class="btn" value="cancel">취소</button><button class="btn primary" type="button" id="aiGo">일정 짜기</button></div>
   </form>
 </dialog>
 
@@ -3029,6 +3043,7 @@ $('addDlg').onclick = e => {
   if (a === 'place') openSearch();
   if (a === 'flight') openFlight(null);
   if (a === 'book') openBook();
+  if (a === 'ai') openAi();
   if (a === 'memo') openItem({ type: '기타' }, cur, true);
 };
 
@@ -3477,6 +3492,48 @@ $('results').onclick = e => {
   b.classList.add('done'); b.querySelector('.plus').textContent = '✓';
   toast(`${d + 1}일차에 추가했어요 · 편집에서 시간을 정하세요`);
 };
+/* ---------- AI 일정 짜기: Worker /plan(OpenAI) → 빈 날만 채움, 장소는 지도 검색으로 위치 확인 ---------- */
+const aiCity = () => trip.cities.find(Boolean) || '';
+const emptyDays = () => trip.days.map((d, i) => d.length ? -1 : i).filter(i => i >= 0);
+function openAi() {
+  const e = emptyDays(), where = aiCity() || trip.country || '';
+  if (!where) return toast('여행 도시를 먼저 정해 주세요');
+  if (!e.length) return toast('비어 있는 날이 없어요 · 빈 날만 AI가 채워요');
+  $('aiInfo').textContent = `${where} · 비어 있는 ${e.length}일(${e.map(i => i + 1 + '일차').join(', ')})을 채워요. 1~2분 걸릴 수 있어요.`;
+  $('aiGo').disabled = false; $('aiGo').textContent = '일정 짜기';
+  $('aiDlg').showModal();
+}
+const near = (a, b) => Math.hypot(a.lat - b.lat, (a.lng - b.lng) * Math.cos(a.lat * Math.PI / 180)) < 0.6; // 약 60km 안
+$('aiGo').onclick = async () => {
+  const go = $('aiGo'), want = emptyDays(), city = aiCity();
+  go.disabled = true; go.textContent = 'AI가 짜는 중…';
+  try {
+    const r = await fetch(KAKAO_AUTH + '/plan', { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: AbortSignal.timeout(90000),
+      body: JSON.stringify({ city, country: trip.country || '', days: trip.days.length, start: trip.start || '', note: $('aiNote').value }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) throw new Error(j.error === 'limit' ? '오늘 AI 사용량이 다 찼어요. 내일 다시 해 주세요.' : j.error === 'off' ? 'AI 기능이 아직 준비 중이에요.' : 'AI가 일정을 못 짰어요. 잠시 후 다시 해 주세요.');
+    go.textContent = '장소 위치 찾는 중…';
+    const add = {}; let center = null;
+    for (const i of want) {
+      add[i] = [];
+      for (const x of j.days?.[i] || []) {
+        let f = null;
+        if (gmap) f = (await googleSearch(`${x.query} ${city}`).catch(() => []))[0] || null;
+        if (f && center && !near(f, center)) f = null; // 다른 도시의 같은 이름
+        if (f && !center) center = f;
+        add[i].push({ ...(f || {}), name: x.name, id: newId(), type: x.type, time: x.time, memo: x.memo, by: me()?.id });
+      }
+    }
+    const n = Object.values(add).reduce((s, l) => s + l.length, 0);
+    if (!n) throw new Error('AI가 장소를 못 골랐어요. 다시 해 주세요.');
+    change(t => { for (const i in add) if (!(t.days[i] ??= []).length) t.days[i].push(...add[i]); });
+    $('aiDlg').close(); toast(`AI가 ${want.length}일 일정에 ${n}곳을 넣었어요`);
+  } catch (e) {
+    toast(e.name === 'TimeoutError' ? 'AI 응답이 너무 늦어요. 다시 해 주세요.' : e.message);
+    go.disabled = false; go.textContent = '다시 짜기';
+  }
+};
+
 /* ---------- 추천 관광지: spots.json (tools/build-spots.mjs로 위키데이터에서 미리 만든 도시별 목록) ---------- */
 let spots = null, spotCity = '';
 const loadSpots = () => spots ??= fetch('spots.json').then(r => r.json()).catch(() => { spots = null; return {}; });
@@ -4851,6 +4908,7 @@ const pageHead = (t, sub) => `<div class="hpage-h"><div><h1>${t}</h1>${sub ? `<p
 document.addEventListener('click', e => { if (e.target.closest('#home [data-me]')) editProfile(false); });
 const SVG = d => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
 const IC = {
+  spark: '<path d="M10 4c0 5.5 2.5 8 8 8-5.5 0-8 2.5-8 8 0-5.5-2.5-8-8-8 5.5 0 8-2.5 8-8Z"/><path d="M19 2c0 2.1.9 3 3 3-2.1 0-3 .9-3 3 0-2.1-.9-3-3-3 2.1 0 3-.9 3-3Z"/>', // 코덱스가 그림 (AI)
   ticket: '<path d="M5 5h14a2 2 0 0 1 2 2v2.5a2.5 2.5 0 0 0 0 5V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-2.5a2.5 2.5 0 0 0 0-5V7a2 2 0 0 1 2-2z"/><path d="M15 8v1M15 11.5v1M15 15v1"/>', // 코덱스가 그림
   check: '<path d="m5 12 4.5 4.5L19 7" stroke-width="2.6"/>', // 코덱스가 그림
   user: '<circle cx="12" cy="7.5" r="4"/><path d="M4.5 20a7.5 7.5 0 0 1 15 0"/>', // 코덱스가 그림
@@ -4882,6 +4940,7 @@ const IC = {
   route: '<path d="M5 12h12M13 7l5 5-5 5"/>',
   note: '<path d="M5 7h14M5 12h14M5 17h9"/>',
 };
+document.querySelectorAll("[data-ic]").forEach(e => e.innerHTML = SVG(IC[e.dataset.ic])); // 정적 HTML 아이콘 채우기
 // 여행지: 사진이 있는 도시만 (사진 없는 도시는 회색 박스로 채우지 않음)
 document.querySelectorAll('i[data-ic]').forEach(i => { i.innerHTML = SVG(IC[i.dataset.ic]); });
 const DEST = {
