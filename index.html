@@ -1123,8 +1123,8 @@
   .bookpane .fprice { margin-top:22px; font-variant-numeric:tabular-nums; }
   .bookpane .fprice .fp-h, .bookpane .fprice .fd-h { font-size:15px; line-height:22px; margin:0 0 10px; }
   .bookpane .fprice ul { gap:8px; }
-  .bookpane .fprice .flist a { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"air price" "time price"; gap:4px 10px; padding:14px; border-radius:15px; background:var(--wt-soft); }
-  .bookpane .flist .fp-a { grid-area:air; } .bookpane .flist .fp-t { grid-area:time; } .bookpane .flist .fp-p { grid-area:price; }
+  .fprice .flist a { grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"air price" "time price"; gap:4px 10px; padding:14px; border-radius:15px; background:var(--wt-soft); }
+  .flist .fp-a { grid-area:air; } .flist .fp-t { grid-area:time; } .flist .fp-p { grid-area:price; }
   .bookpane .fp-a b { font-size:15px; }
   .bookpane .flist .fp-p b { color:var(--wt-brand); font-size:18px; font-weight:750; letter-spacing:-.035em; }
   .bookpane .fdays { margin:0 0 22px; }
@@ -3706,24 +3706,27 @@ async function loadPrice(el) {
   try {
     if (!priceCache.has(q)) priceCache.set(q, fetch(`${KAKAO_AUTH}/flights?${q}`, { signal: AbortSignal.timeout(8000) })
       .then(r => r.ok ? r.json() : Promise.reject(r.status)).catch(e => { priceCache.delete(q); throw e; }));
-    const x = await priceCache.get(q), list = x.list || (x.price ? [x] : []); // list 없으면 옛 Worker
+    const x = await priceCache.get(q), seen = new Set();
+    const list = (x.list || (x.price ? [x] : [])).filter(f => { const k = [f.airline, f.depart, f.ret].join(); return !seen.has(k) && seen.add(k); }); // list 없으면 옛 Worker, 같은 편은 싼 것 하나만
     if (!list.length) return el.remove();
+    const qs = new URLSearchParams(el.dataset.q), a0 = qs.get('a'), b0 = qs.get('b'), live = !!el.closest('#bkRes');
     const t = s => { if (!s) return ''; const d = new Date(s.slice(0, 10) + 'T00:00'); return `${md(d)} (${WD[d.getDay()]}) ${s.slice(11, 16)}`; };
+    const hm = (s, day) => s?.slice(0, 10) === day ? s.slice(11, 16) : t(s); // 고른 날짜와 같으면 시간만
     const dur = m => m ? ` · ${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ''}` : '';
     const stop = n => n == null ? '' : n ? `경유 ${n}회` : '직항';
     const head = el.dataset.head !== '0';
     el.closest('.fsec')?.querySelector('.badge-y')?.toggleAttribute('hidden', x.exact);
-    el.innerHTML = (head ? `<p class="fp-h">항공권 참고 가격 · 1인${x.exact ? '' : ' <span class="badge-y">여행 날짜와 다른 참고가</span>'}</p>` : '') + `<ul class="flist">${list.map(f => `<li><a href="${esc(f.link)}" target="_blank" rel="noopener">
+    el.innerHTML = (head ? `<p class="fp-h">항공권 참고 가격 · 1인${x.exact ? '' : ' <span class="badge-y">여행 날짜와 다른 참고가</span>'}</p>` :`<p class="fd-h">싼 항공편<small>1인 · ${b0 ? '왕복' : '편도'} 요금</small></p>`) + `<ul class="flist">${list.map(f => `<li><a href="${esc(f.link)}" target="_blank" rel="noopener">
       <span class="fp-a"><b>${esc(airlineOf(f.airline) || f.airline)}</b><small>${stop(f.transfers)}${dur(f.duration)}</small></span>
-      <span class="fp-t">${t(f.depart)} 출발${f.ret ? `<br>${t(f.ret)} 귀국${f.back ? ` · 경유 ${f.back}회` : ''}` : ''}</span>
-      <span class="fp-p"><b>${Math.round(f.price).toLocaleString('ko-KR')}원</b><small>1인 참고가</small></span></a></li>`).join('')}</ul>`;
+      <span class="fp-t">가는 편 ${hm(f.depart, a0)} 출발${f.ret ? `<br>오는 편 ${hm(f.ret, b0)} 출발${f.back ? ` · 경유 ${f.back}회` : ''}` : ''}</span>
+      <span class="fp-p"><b>${Math.round(f.price).toLocaleString('ko-KR')}원</b></span></a></li>`).join('')}</ul>`;
     // 날짜별 최저가 (예약 탭에서는 눌러서 그 날짜로 다시 검색)
-    const qs = new URLSearchParams(el.dataset.q), a0 = qs.get('a'), live = !!el.closest('#bkRes');
-    if (x.days?.some(d => d.price)) el.insertAdjacentHTML('afterbegin', `<div class="fdays"><p class="fd-h">날짜별 최저가 · 1인<small>${qs.get('b') ? '같은 일정 길이 우선' : '편도'}</small></p><div class="fd-row">${x.days.map(d => {
+    if (x.days?.some(d => d.price)) el.insertAdjacentHTML('afterbegin', `<div class="fdays"><p class="fd-h">날짜별 최저가 · 1인<small>${live ? '날짜를 누르면 그날 출발로 다시 찾아요' : b0 ? '같은 일정 길이 기준' : '편도'}</small></p><div class="fd-row">${x.days.map(d => {
       const dt = new Date(d.d + 'T00:00'), on = d.d === a0, tag = live && d.price && !on ? 'button' : 'span';
       return `<${tag} class="fd${on ? ' on' : ''}${d.price ? '' : ' none'}"${tag === 'button' ? ` data-day="${d.d}" aria-label="${md(dt)} 출발로 다시 찾기"` : ''}><small>${md(dt)} (${WD[dt.getDay()]})</small><b>${d.price ? man(d.price) : '–'}</b></${tag}>`; }).join('')}</div></div>`);
-    // 항공사별 최저가
-    if (x.airlines?.length > 1) el.insertAdjacentHTML('beforeend', `<p class="fd-h" style="margin-top:16px">항공사별 최저가<small>${x.exact ? '여행 날짜 기준' : '같은 달 기준'}</small></p><ul class="fair">${x.airlines.map(f => `<li><a href="${esc(f.link)}" target="_blank" rel="noopener">
+    // 위 목록에 없는 항공사의 최저가만
+    const more = (x.airlines || []).filter(f => !list.some(g => g.airline === f.airline));
+    if (more.length) el.insertAdjacentHTML('beforeend', `<p class="fd-h" style="margin-top:16px">다른 항공사<small>${x.exact ? '여행 날짜 기준' : '같은 달 기준'}</small></p><ul class="fair">${more.map(f => `<li><a href="${esc(f.link)}" target="_blank" rel="noopener">
       <span class="fp-a"><b>${esc(airlineOf(f.airline) || f.airline)}</b><small>${t(f.depart).split(' ').slice(0, 2).join(' ')} 출발 · ${stop(f.transfers)}</small></span><span class="fp-p"><b>${Math.round(f.price).toLocaleString('ko-KR')}원</b></span></a></li>`).join('')}</ul>`);
   } catch { el.remove(); }
 }
@@ -4024,7 +4027,9 @@ const AIRLINES = { KE: '대한항공', OZ: '아시아나항공', LJ: '진에어'
   VN: '베트남항공', VJ: '비엣젯', TG: '타이항공', PR: '필리핀항공', '5J': '세부퍼시픽', SQ: '싱가포르항공', TR: '스쿠트', MH: '말레이시아항공',
   AK: '에어아시아', D7: '에어아시아X', GA: '가루다인도네시아', EK: '에미레이트항공', QR: '카타르항공', EY: '에티하드항공', TK: '터키항공',
   AF: '에어프랑스', KL: 'KLM', LH: '루프트한자', BA: '영국항공', AY: '핀에어', LO: '폴란드항공', AZ: 'ITA항공', DL: '델타항공', UA: '유나이티드항공',
-  AA: '아메리칸항공', AC: '에어캐나다', HA: '하와이안항공', QF: '콴타스항공', NZ: '에어뉴질랜드', OM: '몽골항공', UX: '에어유로파', SU: '아에로플로트' };
+  AA: '아메리칸항공', ET: '에티오피아항공', VF: '에이젯', H1: '한에어', JX: '스타럭스항공', BC: '스카이마크', '7G': '스타플라이어',
+  NQ: '에어재팬', '3U': '쓰촨항공', MF: '샤먼항공', FM: '상하이항공', HO: '준야오항공', SC: '산둥항공', ZH: '선전항공', NX: '마카오항공', FD: '타이에어아시아',
+  Z2: '필리핀에어아시아', QZ: '인도네시아에어아시아', WE: '타이스마일', SL: '타이라이온에어', PG: '방콕에어웨이즈', OD: '바틱에어말레이시아', KC: '에어아스타나', HY: '우즈베키스탄항공', AC: '에어캐나다', HA: '하와이안항공', QF: '콴타스항공', NZ: '에어뉴질랜드', OM: '몽골항공', UX: '에어유로파', SU: '아에로플로트' };
 const airlineOf = no => AIRLINES[(no || '').toUpperCase().replace(/\s/g, '').slice(0, 2)] || '';
 
 // 예약 확인 문자·메일에서 항공편 찾기 → [{ no, from, to, dep:'YYYY-MM-DD', depT, arr, arrT }]
